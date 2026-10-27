@@ -17,3 +17,5 @@ LicenseRef-EPSG-Terms
 LLVM-exception exception
 ODbL-1.0 test-only
 LicenseRef-Maaruum-Open-Data-Licence test-only
+LicenseRef-Maaruum-Open-Data test-only
+LicenseRef-EHR-Open-API test-only
