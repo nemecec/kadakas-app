@@ -2877,7 +2877,7 @@ fn the_picture_of_a_plant_style_is_a_blob_that_syncs_once() {
     net.settle();
     assert!(net.seq.has_blob(&hash));
     // The other client has the picture and builds the resource.
-    for (i, client) in net.clients.iter_mut().enumerate().take(2) {
+    for (i, client) in net.clients.iter().enumerate().take(2) {
         let m = client.materialize(&Document::default());
         let r = m
             .doc
@@ -3091,7 +3091,7 @@ fn an_import_base_bigger_than_a_frame_travels_as_blobs_in_parts() {
     net.settle();
     assert!(hashes.iter().all(|h| net.seq.has_blob(h)));
     // Both clients, also the one that only received them, build the complete base.
-    for (i, client) in net.clients.iter_mut().enumerate().take(2) {
+    for (i, client) in net.clients.iter().enumerate().take(2) {
         let m = client.materialize(&Document::default());
         assert!(m.quarantined.is_empty(), "client {i}: {:?}", m.quarantined);
         let recs = kadakas_core::provenance::base_recs(&m.doc, "guid:{A}", "r1").unwrap();
