@@ -7,8 +7,8 @@ named for it. This file is made by scripts/notices.sh (cargo-about). Do not edit
 ================================================================================
 SUMMARY
 ================================================================================
-377 crates: MIT License
-43 crates: Apache License 2.0
+378 crates: MIT License
+44 crates: Apache License 2.0
 19 crates: ISC License
 19 crates: Unicode License v3
 7 crates: BSD 3-Clause "New" or "Revised" License
@@ -1808,6 +1808,7 @@ Apache License 2.0
 Used by:
   - ab_glyph 0.2.32 (https://github.com/alexheretic/ab-glyph)
   - ab_glyph_rasterizer 0.1.10 (https://github.com/alexheretic/ab-glyph)
+  - constant_time_eq 0.6.2 (https://codeberg.org/cesarb/constant_time_eq)
   - cranelift-assembler-x64-meta 0.136.7
   - cranelift-assembler-x64 0.136.7
   - cranelift-bitset 0.136.7 (https://github.com/bytecodealliance/wasmtime)
@@ -1938,7 +1939,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 BSD 3-Clause "New" or "Revised" License
 --------------------------------------------------------------------------------
 Used by:
-  - encoding_rs 0.8.42 (https://github.com/hsivonen/encoding_rs)
+  - encoding_rs 0.8.44 (https://github.com/hsivonen/encoding_rs)
 
 // Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
 //
@@ -2150,7 +2151,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 BSD 3-Clause "New" or "Revised" License
 --------------------------------------------------------------------------------
 Used by:
-  - encoding_rs 0.8.42 (https://github.com/hsivonen/encoding_rs)
+  - encoding_rs 0.8.44 (https://github.com/hsivonen/encoding_rs)
 
 Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
 
@@ -2360,7 +2361,7 @@ express Statement of Purpose.
 Community Data License Agreement Permissive 2.0
 --------------------------------------------------------------------------------
 Used by:
-  - webpki-roots 1.0.10 (https://github.com/rustls/webpki-roots)
+  - webpki-roots 1.0.12 (https://github.com/rustls/webpki-roots)
 
 # Community Data License Agreement - Permissive - Version 2.0
 
@@ -3429,7 +3430,7 @@ IN THE SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - flate2 1.1.10 (https://github.com/rust-lang/flate2-rs)
+  - flate2 1.1.11 (https://github.com/rust-lang/flate2-rs)
 
 Copyright (c) 2014-2026 Alex Crichton
 
@@ -5311,6 +5312,7 @@ MIT License
 --------------------------------------------------------------------------------
 Used by:
   - chacha20 0.10.2 (https://github.com/RustCrypto/stream-ciphers)
+  - zeroize_derive 1.5.0 (https://github.com/RustCrypto/utils)
 
 Copyright (c) 2019-2026 The RustCrypto Project Developers
 
@@ -5962,9 +5964,9 @@ Used by:
   - anstyle-query 1.1.5 (https://github.com/rust-cli/anstyle.git)
   - anstyle-wincon 3.0.11 (https://github.com/rust-cli/anstyle.git)
   - anstyle 1.0.14 (https://github.com/rust-cli/anstyle.git)
-  - clap 4.6.7 (https://github.com/clap-rs/clap)
-  - clap_builder 4.6.7 (https://github.com/clap-rs/clap)
-  - clap_derive 4.6.7 (https://github.com/clap-rs/clap)
+  - clap 4.6.10 (https://github.com/clap-rs/clap)
+  - clap_builder 4.6.10 (https://github.com/clap-rs/clap)
+  - clap_derive 4.6.9 (https://github.com/clap-rs/clap)
   - clap_lex 1.1.1 (https://github.com/clap-rs/clap)
   - colorchoice 1.0.5 (https://github.com/rust-cli/anstyle.git)
   - is_terminal_polyfill 1.70.2 (https://github.com/polyfill-rs/is_terminal_polyfill)
@@ -6366,7 +6368,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - ureq-proto 0.6.5 (https://github.com/algesten/ureq-proto)
+  - ureq-proto 0.7.1 (https://github.com/algesten/ureq-proto)
 
 Copyright 2022 Martin Algesten
 
@@ -6440,7 +6442,7 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - encoding_rs 0.8.42 (https://github.com/hsivonen/encoding_rs)
+  - encoding_rs 0.8.44 (https://github.com/hsivonen/encoding_rs)
   - multiversion_no_op 1.0.0 (https://github.com/hsivonen/multiversion_no_op)
   - utf8_iter 1.0.4 (https://github.com/hsivonen/utf8_iter)
 
@@ -6776,7 +6778,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - ureq 3.5.0 (https://github.com/algesten/ureq)
+  - ureq 3.5.2 (https://github.com/algesten/ureq)
 
 MIT License
 
@@ -7196,7 +7198,7 @@ Used by:
   - gpu-descriptor 0.3.2 (https://github.com/zakarumych/gpu-descriptor)
   - harfrust 0.7.0 (https://github.com/harfbuzz/harfrust)
   - i_key_sort 0.12.0 (https://github.com/iShape-Rust/iKeySort)
-  - i_overlay 9.1.0 (https://github.com/iShape-Rust/iOverlay)
+  - i_overlay 9.2.1 (https://github.com/iShape-Rust/iOverlay)
   - intl_pluralrules 7.0.2 (https://github.com/zbraniecki/pluralrules)
   - libm 0.2.16 (https://github.com/rust-lang/compiler-builtins)
   - objc-sys 0.3.5 (https://github.com/madsmtm/objc2)
@@ -7543,7 +7545,7 @@ Used by:
   - dyn-clone 1.0.20 (https://github.com/dtolnay/dyn-clone)
   - enumn 0.1.14 (https://github.com/dtolnay/enumn)
   - fastrand 2.5.0 (https://github.com/smol-rs/fastrand)
-  - glam 0.34.1 (https://github.com/bitshifter/glam-rs)
+  - glam 0.34.3 (https://github.com/bitshifter/glam-rs)
   - itoa 1.0.18 (https://github.com/dtolnay/itoa)
   - khronos-egl 6.0.0 (https://github.com/timothee-haudebourg/khronos-egl)
   - leb128fmt 0.1.0 (https://github.com/bluk/leb128fmt)
@@ -7572,12 +7574,12 @@ Used by:
   - serde_path_to_error 0.1.20 (https://github.com/dtolnay/path-to-error)
   - smol_str 0.2.2 (https://github.com/rust-analyzer/smol_str)
   - syn 2.0.119 (https://github.com/dtolnay/syn)
-  - syn 3.0.6 (https://github.com/dtolnay/syn)
+  - syn 3.0.10 (https://github.com/dtolnay/syn)
   - thiserror-impl 1.0.69 (https://github.com/dtolnay/thiserror)
   - thiserror-impl 2.0.21 (https://github.com/dtolnay/thiserror)
   - thiserror 1.0.69 (https://github.com/dtolnay/thiserror)
   - thiserror 2.0.21 (https://github.com/dtolnay/thiserror)
-  - typed-path 0.12.3 (https://github.com/chipsenkbeil/typed-path)
+  - typed-path 0.13.0 (https://github.com/chipsenkbeil/typed-path)
   - unic-langid-impl 0.9.6 (https://github.com/zbraniecki/unic-locale)
   - unic-langid 0.9.6 (https://github.com/zbraniecki/unic-locale)
   - unicode-ident 1.0.26 (https://github.com/dtolnay/unicode-ident)
@@ -7705,7 +7707,7 @@ MIT License
 --------------------------------------------------------------------------------
 Used by:
   - tracing-core 0.1.36 (https://github.com/tokio-rs/tracing)
-  - zip 9.0.5 (https://github.com/zip-rs/zip2)
+  - zip 9.8.2 (https://github.com/zip-rs/zip2)
 
 The MIT License (MIT)
 
@@ -8035,7 +8037,7 @@ SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - roxmltree 0.21.1 (https://github.com/RazrFalcon/roxmltree)
+  - roxmltree 0.21.2 (https://github.com/RazrFalcon/roxmltree)
 
 The MIT License (MIT)
 
