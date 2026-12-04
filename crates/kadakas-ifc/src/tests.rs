@@ -1386,9 +1386,9 @@ fn layer_names_and_styles_are_shared() {
     assert!(names.contains("#1EA03C"), "{names:?}");
     // Colors are fractions.
     for c in named(&f, "IFCCOLOURRGB") {
-        for k in 1..4 {
-            let Value::Real(x) = c.attrs[k] else { panic!() };
-            assert!((0.0..=1.0).contains(&x));
+        for v in &c.attrs[1..4] {
+            let Value::Real(x) = v else { panic!() };
+            assert!((0.0..=1.0).contains(x));
         }
     }
 }

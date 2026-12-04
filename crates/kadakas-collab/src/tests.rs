@@ -1354,9 +1354,9 @@ fn run(n: usize, acts: Vec<Act>, order: Vec<usize>) {
         net.clients[i] = Client::with_state(cfg(i as u64 + 1), initial.clone(), 0, "log-1");
     }
     let mut stores = BTreeMap::new();
-    for i in 0..n {
+    for (i, client) in net.clients.iter_mut().enumerate().take(n) {
         let s = MemStore::new();
-        net.clients[i].set_store(Box::new(s.clone()));
+        client.set_store(Box::new(s.clone()));
         stores.insert(i, s);
     }
     for a in acts {
@@ -2877,8 +2877,8 @@ fn the_picture_of_a_plant_style_is_a_blob_that_syncs_once() {
     net.settle();
     assert!(net.seq.has_blob(&hash));
     // The other client has the picture and builds the resource.
-    for i in 0..2 {
-        let m = net.clients[i].materialize(&Document::default());
+    for (i, client) in net.clients.iter_mut().enumerate().take(2) {
+        let m = client.materialize(&Document::default());
         let r = m
             .doc
             .resources
@@ -3091,8 +3091,8 @@ fn an_import_base_bigger_than_a_frame_travels_as_blobs_in_parts() {
     net.settle();
     assert!(hashes.iter().all(|h| net.seq.has_blob(h)));
     // Both clients, also the one that only received them, build the complete base.
-    for i in 0..2 {
-        let m = net.clients[i].materialize(&Document::default());
+    for (i, client) in net.clients.iter_mut().enumerate().take(2) {
+        let m = client.materialize(&Document::default());
         assert!(m.quarantined.is_empty(), "client {i}: {:?}", m.quarantined);
         let recs = kadakas_core::provenance::base_recs(&m.doc, "guid:{A}", "r1").unwrap();
         assert_eq!(recs.len(), 9000, "client {i}");
@@ -4054,8 +4054,8 @@ fn run_busy(n: usize, seed: u64, acts: Vec<Busy>, twins: bool) -> Result<(), Tes
     // Each write has a value of its own, so the same content twice in the log is a double send.
     let mut writes = 0i64;
     let mut net = Net::new(n);
-    for i in 0..n {
-        net.clients[i].set_retry_jitter(Some(seed.wrapping_add(i as u64)));
+    for (i, client) in net.clients.iter_mut().enumerate().take(n) {
+        client.set_retry_jitter(Some(seed.wrapping_add(i as u64)));
     }
     // The objects that a client made: each must be in the log once.
     let mut made: Vec<u64> = Vec::new();

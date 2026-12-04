@@ -15,7 +15,7 @@ sign = []
 [dependencies]
 kadakas-sys = { path = "../kadakas-sys" }
 kadakas-crash = { path = "../kadakas-crash" }
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
 flate2 = "1.1.10"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"

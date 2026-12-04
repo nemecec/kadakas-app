@@ -534,8 +534,9 @@ mod tests {
         let look = Look::ghosted(&scene, &|id| id == ghost, [255, 0, 0], 0.5);
         assert_eq!(look.materials.len(), 1);
         assert!(look.has_transparent() && !look.is_plain());
-        for t in 0..scene.mesh.triangle_count() {
-            let is_ghost = scene.mesh.tri_object[t] == ghost;
+        assert_eq!(scene.mesh.tri_object.len(), scene.mesh.triangle_count());
+        for (t, &object) in scene.mesh.tri_object.iter().enumerate() {
+            let is_ghost = object == ghost;
             assert_eq!(look.material_of(t).is_some(), is_ghost);
         }
         // Nothing to ghost: a look without materials, and a layout key that tells them apart.

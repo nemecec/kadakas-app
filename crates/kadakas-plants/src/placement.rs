@@ -571,8 +571,8 @@ impl Ring {
         for i in 0..n {
             let (a, b) = (pts[i], pts[(i + 1) % n]);
             let (from, to) = (ring.band_of(a.y.min(b.y)), ring.band_of(a.y.max(b.y)));
-            for k in from..=to {
-                ring.bands[k].push(i as u32);
+            for band in &mut ring.bands[from..=to] {
+                band.push(i as u32);
             }
         }
         ring

@@ -86,8 +86,8 @@ impl<'a> EdgeIndex<'a> {
                     ix.bin(axis, p[axis].min(q[axis])),
                     ix.bin(axis, p[axis].max(q[axis])),
                 );
-                for strip in a..=b {
-                    ix.strips[axis][strip].push(i as u32);
+                for strip in &mut ix.strips[axis][a..=b] {
+                    strip.push(i as u32);
                 }
             }
         }
