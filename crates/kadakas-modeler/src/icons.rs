@@ -166,7 +166,10 @@ mod tests {
             assert!(!text.contains('#'), "{name} has a color");
             let tree = usvg::Tree::from_str(text, &usvg::Options::default())
                 .unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-            let b = tree.root().abs_bounding_box();
+            let b = tree
+                .root()
+                .abs_bounding_box()
+                .unwrap_or_else(|| panic!("{name} draws nothing"));
             assert!(
                 b.left() >= 2.0 && b.top() >= 2.0 && b.right() <= 22.0 && b.bottom() <= 22.0,
                 "{name} leaves the grid: {b:?}"

@@ -7,7 +7,7 @@ named for it. This file is made by scripts/notices.sh (cargo-about). Do not edit
 ================================================================================
 SUMMARY
 ================================================================================
-378 crates: MIT License
+381 crates: MIT License
 44 crates: Apache License 2.0
 19 crates: ISC License
 19 crates: Unicode License v3
@@ -4750,7 +4750,7 @@ THE SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - svgtypes 0.16.1 (https://github.com/linebender/svgtypes)
+  - svgtypes 0.16.2 (https://github.com/linebender/svgtypes)
   - ttf-parser 0.25.1 (https://github.com/harfbuzz/ttf-parser)
 
 Copyright (c) 2018 Yevhenii Reizner
@@ -5473,6 +5473,7 @@ MIT License
 --------------------------------------------------------------------------------
 Used by:
   - pollster 0.4.0 (https://github.com/zesterer/pollster)
+  - pollster 1.0.3 (https://github.com/zesterer/pollster)
 
 Copyright (c) 2020-2021 Joshua Barretto
 
@@ -6173,8 +6174,8 @@ SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - resvg 0.48.1 (https://github.com/linebender/resvg)
-  - usvg 0.48.1 (https://github.com/linebender/resvg)
+  - resvg 0.50.0 (https://github.com/linebender/resvg)
+  - usvg 0.50.0 (https://github.com/linebender/resvg)
 
 Copyright 2017 the Resvg Authors
 
@@ -6836,7 +6837,7 @@ SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - rfd 0.17.2 (https://github.com/PolyMeilex/rfd)
+  - rfd 0.18.0 (https://github.com/PolyMeilex/rfd)
 
 MIT License
 
@@ -6968,7 +6969,7 @@ SOFTWARE.
 MIT License
 --------------------------------------------------------------------------------
 Used by:
-  - rfd 0.17.2 (https://github.com/PolyMeilex/rfd)
+  - rfd 0.18.0 (https://github.com/PolyMeilex/rfd)
 
 MIT License
 
@@ -7211,11 +7212,13 @@ Used by:
   - objc2-foundation 0.3.2 (https://github.com/madsmtm/objc2)
   - objc2-metal 0.3.2 (https://github.com/madsmtm/objc2)
   - objc2-quartz-core 0.3.2 (https://github.com/madsmtm/objc2)
+  - objc2-uniform-type-identifiers 0.3.2 (https://github.com/madsmtm/objc2)
   - objc2 0.5.3 (https://github.com/madsmtm/objc2)
   - objc2 0.6.5 (https://github.com/madsmtm/objc2)
   - profiling 1.0.18 (https://github.com/aclysma/profiling)
-  - proj4rs-geodesic 0.1.1 (https://github.com/3liz/proj4rs/)
+  - proj4rs-geodesic 0.2.0 (https://github.com/3liz/proj4rs/)
   - proj4rs 0.2.1 (https://github.com/3liz/proj4rs/)
+  - proj4rs 0.3.1 (https://github.com/3liz/proj4rs/)
   - type-map 0.5.1 (https://github.com/kardeiz/type-map)
   - windows-collections 0.3.2 (https://github.com/microsoft/windows-rs)
   - windows-core 0.62.2 (https://github.com/microsoft/windows-rs)
