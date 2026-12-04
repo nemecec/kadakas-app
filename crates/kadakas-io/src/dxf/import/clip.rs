@@ -354,8 +354,8 @@ impl Edges {
                 e.bin(e.a[i].y.max(e.b[i].y) + eps),
             );
             e.first.push(b0 as u32);
-            for b in b0..=b1 {
-                e.bins[b].push(i as u32);
+            for bin in &mut e.bins[b0..=b1] {
+                bin.push(i as u32);
             }
         }
         e

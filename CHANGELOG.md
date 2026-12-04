@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mesh.near` and `mesh.pick` no longer find a hidden surface model. This covers Hide, a phase display rule, a sheet layer and a symbol that is being edited. They used only the visibility of the layer and the class before.
 - The map readout in the status bar keeps its place when the pointer leaves the drawing. The bar does not jump. The X and Y box is wide enough for large coordinates.
 
+### Security
+
+- Wasmtime is 49.0.7. It fixes eight advisories (RUSTSEC-2026-0566 to RUSTSEC-2026-0573). A plug-in or a script can no longer abort the program through them.
+- The update signatures use ed25519-dalek 3.0 and curve25519-dalek 5.1 (RUSTSEC-2026-0620). The release builds did not use the faulty AVX-512 code.
+- url is 2.5.9 (RUSTSEC-2026-0592).
+
 ## [0.1.0-alpha.1] - 2026-10-27
 
 First public build. Kadakas is a CAD program for landscape architects. It is not stable yet.
