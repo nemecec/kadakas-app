@@ -1013,7 +1013,10 @@ mod tests {
             }
             // The drawing stays inside the 3 to 21 range (the stroke needs room at 16 px).
             let tree = usvg::Tree::from_str(&s, &usvg::Options::default()).unwrap();
-            let b = tree.root().abs_bounding_box();
+            let Some(b) = tree.root().abs_bounding_box() else {
+                outside.push(format!("{name}: draws nothing"));
+                continue;
+            };
             if !(b.left() >= 2.9 && b.top() >= 2.9 && b.right() <= 21.1 && b.bottom() <= 21.1) {
                 outside.push(format!("{name}: outside 3..21: {b:?}"));
             }
