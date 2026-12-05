@@ -237,6 +237,15 @@ pub fn hit_test_in(
         .and_then(|o| doc.selection_target(o.id, context))
 }
 
+/// The box that a box or a lasso tests. For an annotation it is the box around what it draws.
+fn select_bounds(pk: Prims, doc: &Document, o: &Object) -> (DVec2, DVec2) {
+    if matches!(o.shape, Shape::Annotation(_)) {
+        pk.bounds(doc, o)
+    } else {
+        doc.object_bounds(o)
+    }
+}
+
 pub fn box_select_in(
     pk: Prims,
     doc: &Document,
@@ -255,11 +264,7 @@ pub fn box_select_in(
         let Some(target) = doc.selection_target(o.id, context) else {
             continue;
         };
-        let (s0, s1) = if matches!(o.shape, Shape::Annotation(_)) {
-            pk.bounds(doc, o)
-        } else {
-            doc.object_bounds(o)
-        };
+        let (s0, s1) = select_bounds(pk, doc, o);
         if !(s0.is_finite() && s1.is_finite()) {
             continue;
         }
@@ -277,7 +282,7 @@ pub fn box_select_in(
         out.retain(|id| {
             doc.leaves(&[*id]).iter().all(|l| {
                 doc.object(*l).is_some_and(|o| {
-                    let (s0, s1) = doc.object_bounds(o);
+                    let (s0, s1) = select_bounds(pk, doc, o);
                     s0.cmpge(lo).all() && s1.cmple(hi).all()
                 })
             })
@@ -328,13 +333,6 @@ pub fn lasso_select_in(
     if polygon.len() < 3 {
         return Vec::new();
     }
-    let bounds = |o: &Object| {
-        if matches!(o.shape, Shape::Annotation(_)) {
-            pk.bounds(doc, o)
-        } else {
-            doc.object_bounds(o)
-        }
-    };
     let mut out: Vec<ObjectId> = Vec::new();
     for o in doc
         .objects
@@ -344,7 +342,7 @@ pub fn lasso_select_in(
         let Some(target) = doc.selection_target(o.id, context) else {
             continue;
         };
-        let (s0, s1) = bounds(o);
+        let (s0, s1) = select_bounds(pk, doc, o);
         if !(s0.is_finite() && s1.is_finite()) {
             continue;
         }
@@ -356,7 +354,7 @@ pub fn lasso_select_in(
         out.retain(|id| {
             doc.leaves(&[*id]).iter().all(|l| {
                 doc.object(*l).is_some_and(|o| {
-                    let (s0, s1) = doc.object_bounds(o);
+                    let (s0, s1) = select_bounds(pk, doc, o);
                     box_in_polygon(s0, s1, polygon, false)
                 })
             })

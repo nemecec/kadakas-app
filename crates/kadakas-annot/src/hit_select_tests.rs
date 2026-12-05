@@ -220,6 +220,48 @@ fn an_annotation_is_selected_by_the_box_around_what_it_draws() {
 }
 
 #[test]
+fn a_group_counts_as_inside_only_when_the_drawing_of_its_annotation_is_inside() {
+    let mut ed = Editor::default();
+    let c = circle(&mut ed, 0.0);
+    let at = v(1000.0, 1000.0);
+    let arrow = add(
+        &mut ed,
+        Shape::Annotation(Box::new(Annot::NorthArrow(NorthArrow {
+            at,
+            size_mm: 15.0,
+            rotation_deg: 0.0,
+            use_georef: false,
+            style: Default::default(),
+        }))),
+    );
+    let g = ObjectId(
+        ed.execute(&Command::Group {
+            ids: vec![c, arrow],
+            name: None,
+        })
+        .unwrap()
+        .created[0],
+    );
+    let doc = ed.doc();
+    let pk = Prims::default();
+    let (alo, ahi) = pk.bounds(doc, doc.object(arrow).unwrap());
+    assert!(at.cmplt(ahi).all());
+    // The box holds the circle and the point of the arrow. Its edge cuts through the drawing.
+    let (lo, hi) = (v(-30.0, -30.0), (at + ahi) / 2.0);
+    assert!(box_select_in(pk, doc, lo, hi, false, None).is_empty());
+    assert_eq!(box_select_in(pk, doc, lo, hi, true, None), vec![g]);
+    let cut = [lo, v(hi.x, lo.y), hi, v(lo.x, hi.y)];
+    assert!(lasso_select_in(pk, doc, &cut, false, None).is_empty());
+    assert_eq!(lasso_select_in(pk, doc, &cut, true, None), vec![g]);
+    // A box around all of the drawing selects the group.
+    let all = ahi + v(1.0, 1.0);
+    assert!(alo.cmpgt(lo).all());
+    assert_eq!(box_select_in(pk, doc, lo, all, false, None), vec![g]);
+    let around = [lo, v(all.x, lo.y), all, v(lo.x, all.y)];
+    assert_eq!(lasso_select_in(pk, doc, &around, false, None), vec![g]);
+}
+
+#[test]
 fn a_symbol_instance_is_picked_through_the_shapes_of_its_definition() {
     let mut ed = Editor::default();
     let def = SymbolDef {
