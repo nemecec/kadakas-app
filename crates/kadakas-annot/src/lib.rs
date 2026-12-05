@@ -220,3 +220,18 @@ pub fn prims_in(doc: &Document, a: &Annot, ctx: &Ctx) -> Vec<Prim> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod hit_tests;
+
+#[cfg(test)]
+mod hit_shapes_tests;
+
+#[cfg(test)]
+mod hit_select_tests;
+
+#[cfg(test)]
+mod cache_tags_tests;
+
+#[cfg(test)]
+mod pick_tests;
