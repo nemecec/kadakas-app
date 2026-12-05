@@ -33,6 +33,9 @@ mod surface_ops;
 mod table_ops;
 mod transform_ops;
 
+#[cfg(test)]
+mod editor_api_tests;
+
 pub use transform_ops::{height_note_kind, transform_object3};
 
 pub use steps::{

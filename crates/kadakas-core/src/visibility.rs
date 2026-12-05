@@ -377,4 +377,45 @@ mod tests {
             .contains("grey class")
         );
     }
+
+    #[test]
+    fn modes_have_names_that_read_back() {
+        for (mode, id) in [
+            (VisMode::Visible, "visible"),
+            (VisMode::Grey, "grey"),
+            (VisMode::Invisible, "invisible"),
+        ] {
+            assert_eq!(mode.id(), id);
+            assert_eq!(VisMode::from_name(id), Some(mode));
+        }
+        assert_eq!(VisMode::from_name(" Gray "), Some(VisMode::Grey));
+        assert_eq!(VisMode::from_name("HIDDEN"), Some(VisMode::Invisible));
+        assert_eq!(VisMode::from_name("visible"), Some(VisMode::Visible));
+        assert_eq!(VisMode::from_name("faded"), None);
+    }
+
+    #[test]
+    fn unhide_all_shows_every_hidden_object_in_one_step_and_counts_them() {
+        let mut ed = Editor::with_sequential_ids();
+        assert!(unhide_all_command(ed.doc()).is_none());
+        assert_eq!(hidden_object_count(ed.doc()), 0);
+        let (a, b, c) = (line(&mut ed), line(&mut ed), line(&mut ed));
+        // Nothing to hide again and nothing to show: no command.
+        assert!(set_hidden_command(ed.doc(), &[a], false).is_none());
+        let hide = set_hidden_command(ed.doc(), &[a, b], true).unwrap();
+        ed.execute(&hide).unwrap();
+        assert!(set_hidden_command(ed.doc(), &[a, b], true).is_none());
+        assert_eq!(hidden_objects(ed.doc()), vec![a, b]);
+        assert_eq!(hidden_object_count(ed.doc()), 2);
+        assert!(!is_hidden(ed.doc().object(c).unwrap()));
+        let depth = ed.undo_depth();
+        let (cmd, count) = unhide_all_command(ed.doc()).unwrap();
+        assert_eq!(count, 2);
+        ed.execute(&cmd).unwrap();
+        assert_eq!(ed.undo_depth(), depth + 1, "one undo step");
+        assert!(hidden_objects(ed.doc()).is_empty());
+        assert!(unhide_all_command(ed.doc()).is_none());
+        assert!(ed.undo());
+        assert_eq!(hidden_object_count(ed.doc()), 2);
+    }
 }

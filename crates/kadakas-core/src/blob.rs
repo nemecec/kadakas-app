@@ -1240,4 +1240,109 @@ mod tests {
         let bad = src.put("not base64!");
         assert!(LazyBlob::new(src, &bad).unwrap().bytes().is_err());
     }
+
+    #[test]
+    fn a_load_collects_notes_and_remembers_the_texts_it_has_read() {
+        // Outside a load nothing is kept.
+        note_load("lost".into());
+        assert!(take_load_notes().is_empty());
+        assert!(loaded_text("h").is_none());
+        remember_text("h", &Arc::from("x"));
+        assert!(loaded_text("h").is_none());
+        let src = Arc::new(MapSource::default());
+        with_load_source(src, LoadKind::Lazy, || {
+            note_load("one".into());
+            note_load("two".into());
+            assert_eq!(take_load_notes(), ["one", "two"]);
+            assert!(take_load_notes().is_empty(), "the notes are taken once");
+            let first: Arc<str> = Arc::from("hello");
+            assert!(loaded_text("h").is_none());
+            remember_text("h", &first);
+            // The first memory of a hash stays.
+            remember_text("h", &Arc::from("other"));
+            assert!(Arc::ptr_eq(&loaded_text("h").unwrap(), &first));
+        });
+        assert!(loaded_text("h").is_none(), "the memory ends with the load");
+    }
+
+    #[test]
+    fn a_pinned_text_is_kept_when_the_file_goes_away() {
+        let src = Arc::new(MapSource::default());
+        let text = "iVBORw0KGgo".repeat(10);
+        let h = src.put(&text);
+        let blob = LazyBlob::new(src.clone(), &h).unwrap();
+        assert!(!blob.is_pinned() && blob.pinned_text().is_none());
+        blob.pin().unwrap();
+        blob.pin().unwrap();
+        assert!(blob.is_pinned());
+        let reads = *src.1.lock().unwrap();
+        src.0.lock().unwrap().clear();
+        assert_eq!(&*blob.text().unwrap(), text.as_str());
+        assert_eq!(&*blob.pinned_text().unwrap(), text.as_str());
+        assert_eq!(*src.1.lock().unwrap(), reads, "no read after the pin");
+        // A picture that cannot be read cannot be pinned.
+        let other = src.put("abcd");
+        let lost = LazyBlob::new(src.clone(), &other).unwrap();
+        src.0.lock().unwrap().clear();
+        assert_eq!(lost.pin().unwrap_err(), BlobError("gone".into()));
+        assert!(!lost.is_pinned());
+        assert_eq!(
+            format!("{blob:?}"),
+            format!("LazyBlob({}, {} chars)", &h[..8], text.len())
+        );
+    }
+
+    #[test]
+    fn a_picture_that_a_load_decodes_twice_is_decoded_once() {
+        use crate::underlay::PngData;
+        let calls = std::cell::Cell::new(0);
+        let decode = || {
+            calls.set(calls.get() + 1);
+            Some(PngData::new(vec![1, 2, 3]))
+        };
+        // Outside a load every call decodes.
+        intern_png_of_hash("h", decode).unwrap();
+        intern_png_of_hash("h", decode).unwrap();
+        assert_eq!(calls.get(), 2);
+        calls.set(0);
+        let src = Arc::new(MapSource::default());
+        with_load_source(src, LoadKind::Eager, || {
+            let a = intern_png_of_hash("h", decode).unwrap();
+            let b = intern_png_of_hash("h", decode).unwrap();
+            assert_eq!(calls.get(), 1);
+            assert!(Arc::ptr_eq(a.mem_bytes().unwrap(), b.mem_bytes().unwrap()));
+            // A text that does not decode is not remembered.
+            assert!(intern_png_of_hash("bad", || None).is_none());
+            assert!(intern_png_of_hash("bad", decode).is_some());
+            assert_eq!(calls.get(), 2);
+        });
+    }
+
+    #[test]
+    fn a_save_knows_the_hash_of_an_import_base_by_the_address_of_its_body() {
+        let body = Arc::new(serde_json::json!({"recs": []}));
+        let ptr = Arc::as_ptr(&body) as usize;
+        assert_eq!(import_base_ref(ptr), None);
+        let refs = SaveRefs {
+            skip_history: true,
+            import_bases: HashMap::from([(ptr, text_hash("[]"))]),
+        };
+        with_blob_refs(refs, || {
+            assert!(writing_refs() && history_hidden());
+            assert_eq!(import_base_ref(ptr), Some(text_hash("[]")));
+            assert_eq!(import_base_ref(ptr + 8), None);
+        });
+        assert_eq!(import_base_ref(ptr), None);
+        assert!(!history_hidden());
+    }
+
+    #[test]
+    fn the_text_that_stays_in_memory_is_counted_and_the_text_in_the_file_is_not() {
+        let src = Arc::new(MapSource::default());
+        let h = src.put("abcdefgh");
+        let lazy = BlobText::from(Arc::new(LazyBlob::new(src, &h).unwrap()));
+        assert_eq!((lazy.resident_len(), lazy.len()), (0, 8));
+        let mem = BlobText::from("abcdefgh");
+        assert_eq!((mem.resident_len(), mem.len()), (8, 8));
+    }
 }

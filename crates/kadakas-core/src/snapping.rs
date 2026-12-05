@@ -1530,4 +1530,28 @@ mod tests {
             assert!(!k.label().is_empty());
         }
     }
+
+    #[test]
+    fn every_category_can_be_read_and_turned_on_by_its_name() {
+        let mut set = SnapSet::OFF;
+        assert!(!set.any());
+        for name in SnapSet::NAMES {
+            assert_eq!(set.get(name), Some(false), "{name}");
+            assert!(set.set(name, true), "{name}");
+            assert_eq!(set.get(name), Some(true), "{name}");
+            assert!(set.any());
+            // Only this one is on.
+            let on: Vec<&str> = SnapSet::NAMES
+                .iter()
+                .copied()
+                .filter(|n| set.get(n) == Some(true))
+                .collect();
+            assert_eq!(on, [name]);
+            assert!(set.set(name, false));
+        }
+        assert!(!set.any());
+        assert_eq!(set.get("magnet"), None);
+        assert!(!set.set("magnet", true));
+        assert_eq!(set, SnapSet::OFF);
+    }
 }

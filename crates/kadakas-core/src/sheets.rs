@@ -2184,4 +2184,114 @@ mod tests {
                 && minimal.layers.is_empty()
         );
     }
+
+    #[test]
+    fn orientation_ids_and_camera_requests_are_checked() {
+        assert_eq!(
+            Orientation::from_id(" Landscape "),
+            Some(Orientation::Landscape)
+        );
+        assert_eq!(
+            Orientation::from_id("PORTRAIT"),
+            Some(Orientation::Portrait)
+        );
+        assert_eq!(Orientation::from_id("square"), None);
+        let t = [0.0, 0.0, 0.0];
+        let e = orbit_from(t, None, Some(0.5), Some(0.3), Some(0.0005)).unwrap_err();
+        assert_eq!(
+            e,
+            OrbitError::Invalid("distance must be at least 0.001 mm".into())
+        );
+        assert_eq!(e.to_string(), "distance must be at least 0.001 mm");
+        let e = orbit_from(t, Some([1.0, 0.0, 0.0]), Some(0.0), Some(0.0), Some(10.0)).unwrap_err();
+        assert!(
+            matches!(&e, OrbitError::Conflict(m) if m.contains("disagree")),
+            "{e:?}"
+        );
+        assert!(e.to_string().starts_with("eye [1.0, 0.0, 0.0] and yaw"));
+        let e = orbit_from(t, None, Some(0.5), None, None).unwrap_err();
+        assert!(e.to_string().contains("go together"));
+        let e = orbit_from(t, Some(t), None, None, None).unwrap_err();
+        assert!(e.to_string().contains("same point"));
+        let e = orbit_from(t, None, None, None, None).unwrap_err();
+        assert!(e.to_string().contains("give eye"));
+        let e = orbit_from(t, None, Some(f64::NAN), Some(0.0), Some(5.0)).unwrap_err();
+        assert!(e.to_string().contains("finite"));
+        let e = orbit_from(t, None, Some(0.0), Some(2.0), Some(5.0)).unwrap_err();
+        assert!(e.to_string().contains("pitch is 2"), "{e}");
+    }
+
+    #[test]
+    fn the_project_guid_is_made_once_from_the_content() {
+        let mut doc = Document::default();
+        assert!(doc.drawing.project.guid.is_empty());
+        let content = doc.content_guid();
+        assert!(crate::guid::is_valid(&content));
+        assert!(doc.ensure_project_guid());
+        assert_eq!(doc.drawing.project.guid, content);
+        // A valid guid stays, and the content guid ignores it.
+        assert!(!doc.ensure_project_guid());
+        assert_eq!(doc.content_guid(), content);
+        // A different drawing has a different guid.
+        let mut other = Document::default();
+        other.drawing.project.name = "Other".into();
+        assert_ne!(other.content_guid(), content);
+        // A guid that is not valid is replaced.
+        doc.drawing.project.guid = "not a guid".into();
+        assert!(doc.ensure_project_guid());
+        assert_eq!(doc.drawing.project.guid, content);
+    }
+
+    #[test]
+    fn a_twist_and_a_perspective_flag_that_do_not_apply_are_kept_with_a_warning() {
+        let doc = Document::default();
+        let mut plan = vp();
+        assert!(plan.view_warnings(&doc).is_empty());
+        // A twist on a plan view is used, so it needs no word, but a raster picture cannot follow it.
+        plan.twist = 30.0;
+        assert!(plan.view_warnings(&doc).is_empty());
+        let mut iso = vp();
+        iso.view = "right_isometric".into();
+        iso.twist = 30.0;
+        iso.perspective = true;
+        let w = iso.view_warnings(&doc);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].starts_with("The twist is kept"));
+        iso.twist = 0.0;
+        let w = iso.view_warnings(&doc);
+        assert!(
+            w.is_empty(),
+            "a perspective flag on a 3D view is fine: {w:?}"
+        );
+        plan.perspective = true;
+        let w = plan.view_warnings(&doc);
+        assert_eq!(w.len(), 1);
+        assert!(w[0].starts_with("The perspective flag is kept"));
+        // A picture in a twisted view is named.
+        let mut ed = crate::command::Editor::with_sequential_ids();
+        let layer = ed.doc().layers[0].id;
+        ed.execute(&crate::command::Command::AddObject {
+            shape: Shape::Underlay(Box::new(crate::underlay::Underlay {
+                name: String::new(),
+                min: v(0.0, 0.0),
+                max: v(100.0, 100.0),
+                width: 1,
+                height: 1,
+                png: crate::underlay::PngData::new(crate::underlay::placeholder_png()),
+                opacity: 1.0,
+                source: String::new(),
+            })),
+            layer: Some(layer),
+            class: None,
+            attrs: Default::default(),
+        })
+        .unwrap();
+        plan.perspective = false;
+        let w = plan.view_warnings(ed.doc());
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert_eq!(
+            w[0],
+            "1 raster picture(s) are not drawn in a twisted view: a picture cannot follow the turn"
+        );
+    }
 }

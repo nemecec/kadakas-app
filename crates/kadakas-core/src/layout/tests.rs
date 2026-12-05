@@ -1625,3 +1625,204 @@ fn small_units_far_from_the_origin_of_the_pattern_lay_as_near_it() {
     // A whole number of lattice cells (22 by 12 mm) away: the units are the same.
     assert_eq!(lay(DVec2::new(132.0 * 7_575_758.0 + 1100.0, 600.0)), near);
 }
+
+fn square_unit(name: &str, x: f64, y: f64, s: f64) -> ModuleUnit {
+    ModuleUnit {
+        name: name.into(),
+        outline: curve::corners(&[
+            DVec2::new(x, y),
+            DVec2::new(x + s, y),
+            DVec2::new(x + s, y + s),
+            DVec2::new(x, y + s),
+        ]),
+    }
+}
+
+#[test]
+fn a_module_that_breaks_a_limit_says_which_one() {
+    let sq = |n: &str| square_unit(n, 0.0, 0.0, 100.0);
+    let base = Module {
+        units: vec![sq("a")],
+        a: [100.0, 0.0],
+        b: [0.0, 100.0],
+    };
+    let too_many = Module {
+        units: (0..=module::MAX_UNIT_TYPES)
+            .map(|i| sq(&format!("u{i}")))
+            .collect(),
+        ..base.clone()
+    };
+    assert_eq!(
+        too_many.compile(0.0).unwrap_err(),
+        format!(
+            "a module has at most {} unit shapes",
+            module::MAX_UNIT_TYPES
+        )
+    );
+    let far = Module {
+        a: [f64::INFINITY, 0.0],
+        ..base.clone()
+    };
+    assert_eq!(
+        far.compile(0.0).unwrap_err(),
+        "the repeat vectors a and b must be finite numbers"
+    );
+    // A unit shape with no name is called by its number.
+    let few = Module {
+        units: vec![sq(" "), sq("b")],
+        ..base.clone()
+    };
+    let nameless = Module {
+        units: vec![ModuleUnit {
+            name: "  ".into(),
+            outline: curve::corners(&[DVec2::ZERO, DVec2::X]),
+        }],
+        ..base.clone()
+    };
+    assert_eq!(
+        nameless.compile(0.0).unwrap_err(),
+        "unit shape 1 needs 3 or more points"
+    );
+    assert_eq!(few.names(), [" ".to_string(), "b".to_string()]);
+    let many_points = Module {
+        units: vec![ModuleUnit {
+            name: "round".into(),
+            outline: (0..=module::MAX_OUTLINE_VERTICES)
+                .map(|i| {
+                    let a = i as f64 / module::MAX_OUTLINE_VERTICES as f64 * std::f64::consts::TAU;
+                    Vertex::corner(DVec2::from_angle(a) * 40.0)
+                })
+                .collect(),
+        }],
+        ..base.clone()
+    };
+    assert_eq!(
+        many_points.compile(0.0).unwrap_err(),
+        format!(
+            "unit shape 'round' has more than {} points",
+            module::MAX_OUTLINE_VERTICES
+        )
+    );
+    let nan = Module {
+        units: vec![ModuleUnit {
+            name: "nan".into(),
+            outline: curve::corners(&[DVec2::ZERO, DVec2::X * 50.0, DVec2::new(f64::NAN, 40.0)]),
+        }],
+        ..base.clone()
+    };
+    assert_eq!(
+        nan.compile(0.0).unwrap_err(),
+        "unit shape 'nan' has a number that is not finite"
+    );
+    // Three points on a line have no area.
+    let flat = Module {
+        units: vec![ModuleUnit {
+            name: "flat".into(),
+            outline: curve::corners(&[DVec2::ZERO, DVec2::X * 50.0, DVec2::X * 90.0]),
+        }],
+        ..base.clone()
+    };
+    assert_eq!(
+        flat.compile(0.0).unwrap_err(),
+        "unit shape 'flat' has no area"
+    );
+    // A shape that goes round the wrong way is turned, and a gap that is too large for it is
+    // told with the name.
+    let clockwise = Module {
+        units: vec![ModuleUnit {
+            name: "cw".into(),
+            outline: curve::corners(&[
+                DVec2::new(0.0, 0.0),
+                DVec2::new(0.0, 60.0),
+                DVec2::new(60.0, 60.0),
+                DVec2::new(60.0, 0.0),
+            ]),
+        }],
+        ..base
+    };
+    let c = clockwise.compile(0.0).unwrap();
+    assert!(c.kinds[0].area > 3599.0 && c.kinds[0].area < 3601.0);
+    let e = clockwise.compile(70.0).unwrap_err();
+    assert!(e.contains("'cw'") && e.contains("70"), "{e}");
+}
+
+#[test]
+fn a_module_from_outlines_moves_to_the_origin_and_takes_its_lattice_from_the_box() {
+    let units = vec![
+        square_unit("one", 1000.0, 2000.0, 100.0),
+        square_unit("two", 1100.0, 2000.0, 50.0),
+    ];
+    let (m, note) = module::from_outlines(units.clone(), None, None).unwrap();
+    assert_eq!(m.a, [150.0, 0.0]);
+    assert_eq!(m.b, [0.0, 100.0]);
+    let first = &m.units[0].outline;
+    assert!(
+        first.iter().all(|v| v.p.x >= -1e-9 && v.p.y >= -1e-9),
+        "{first:?}"
+    );
+    assert!(
+        first.iter().any(|v| v.p == DVec2::ZERO),
+        "the corner of the box is the origin"
+    );
+    let note = note.unwrap();
+    assert!(
+        note.starts_with("no repeat vectors given") && note.contains("150.0"),
+        "{note}"
+    );
+    // With both vectors there is no note, with one of them it is refused.
+    let (m, note) =
+        module::from_outlines(units.clone(), Some([200.0, 0.0]), Some([0.0, 200.0])).unwrap();
+    assert_eq!((m.a, m.b, note), ([200.0, 0.0], [0.0, 200.0], None));
+    assert_eq!(
+        module::from_outlines(units.clone(), Some([200.0, 0.0]), None).unwrap_err(),
+        "give both 'a' and 'b', or neither"
+    );
+    assert_eq!(
+        module::from_outlines(vec![], None, None).unwrap_err(),
+        "give at least one closed shape"
+    );
+}
+
+#[test]
+fn presets_by_name_take_their_numbers_and_refuse_what_does_not_fit() {
+    let with = |pairs: &'static [(&'static str, f64)]| {
+        move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| *v)
+    };
+    let hex = module::preset("Hexagon", &with(&[("side", 100.0)])).unwrap();
+    assert_eq!(hex.units[0].name, "hexagon");
+    let flats = module::preset("hexagon", &with(&[("across_flats", 173.205)])).unwrap();
+    assert!((flats.a[0] - 150.0).abs() < 0.01, "{:?}", flats.a);
+    assert_eq!(
+        module::preset("hexagon", &with(&[("side", 100.0), ("across_flats", 90.0)])).unwrap_err(),
+        "give 'side' or 'across_flats' for a hexagon, not both"
+    );
+    assert_eq!(
+        module::preset("hexagon", &with(&[])).unwrap_err(),
+        "a hexagon needs 'side' or 'across_flats' (mm)"
+    );
+    for name in ["octagon", "Octagon Square", "octagon-square"] {
+        let o = module::preset(name, &with(&[("side", 100.0)])).unwrap();
+        assert_eq!(o.names(), ["octagon", "square"], "{name}");
+    }
+    assert_eq!(
+        module::preset("octagon", &with(&[])).unwrap_err(),
+        "the preset 'octagon' needs 'side'"
+    );
+    assert_eq!(
+        module::octagon_square(1.0).unwrap_err(),
+        "the octagon side must be between 5 mm and 100000 mm"
+    );
+    // The I shape has defaults for everything.
+    let i = module::preset("i", &with(&[])).unwrap();
+    assert_eq!(i.a, [200.0, 0.0]);
+    assert_eq!(i.b, [100.0, 140.0]);
+    assert_eq!(
+        module::i_shape(f64::NAN, 100.0, 10.0).unwrap_err(),
+        "the sizes of the I-shaped paver must be finite numbers"
+    );
+    let e = module::preset("cobble", &with(&[])).unwrap_err();
+    assert_eq!(
+        e,
+        "no preset 'cobble'. Presets: hexagon, octagon_square, i_shape"
+    );
+}
