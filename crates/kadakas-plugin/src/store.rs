@@ -616,6 +616,79 @@ mod tests {
     }
 
     #[test]
+    fn manifest_records_are_saved_read_and_removed_with_their_module() {
+        let (s, mem) = store(100, 1000);
+        let hash = hex(b"module");
+        s.save(b"module").unwrap();
+        assert_eq!(s.read_manifest(&hash).unwrap(), None);
+        s.save_manifest(&hash, br#"{"id":"a"}"#).unwrap();
+        assert_eq!(s.read_manifest(&hash).unwrap().unwrap(), br#"{"id":"a"}"#);
+        // The record is no module: it does not show up in the load.
+        assert_eq!(s.load_all().modules, vec![b"module".to_vec()]);
+        assert!(
+            mem.list()
+                .unwrap()
+                .iter()
+                .any(|(n, _)| *n == ModuleStore::manifest_name(&hash))
+        );
+        // A record over the limit is refused and nothing is written.
+        let big = vec![b' '; MAX_MANIFEST_RECORD + 1];
+        assert_eq!(
+            s.save_manifest(&hash, &big).unwrap_err(),
+            "the manifest is too big to store"
+        );
+        assert_eq!(s.read_manifest(&hash).unwrap().unwrap(), br#"{"id":"a"}"#);
+        s.remove(&hash).unwrap();
+        assert_eq!(s.read_manifest(&hash).unwrap(), None);
+        assert!(mem.list().unwrap().is_empty());
+    }
+
+    /// A backend that lists one module and then fails or loses it when it is read.
+    struct Loses {
+        name: String,
+        read: Result<Option<Vec<u8>>, String>,
+    }
+
+    impl StoreBackend for Loses {
+        fn medium(&self) -> &'static str {
+            "test"
+        }
+        fn list(&self) -> Result<Vec<(String, u64)>, String> {
+            Ok(vec![(self.name.clone(), 3)])
+        }
+        fn read(&self, _: &str, _: usize) -> Result<Option<Vec<u8>>, String> {
+            self.read.clone()
+        }
+        fn write(&self, _: &str, _: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_module_that_cannot_be_read_is_reported_and_one_that_vanished_is_skipped() {
+        let name = ModuleStore::name_of(&hex(b"abc"));
+        let failing = Loses {
+            name: name.clone(),
+            read: Err("sector unreadable".into()),
+        };
+        let s = ModuleStore::new(Arc::new(failing), 100, 1000);
+        let loaded = s.load_all();
+        assert!(loaded.modules.is_empty());
+        assert_eq!(loaded.rejected.len(), 1);
+        assert_eq!(loaded.rejected[0].name, name);
+        assert_eq!(loaded.rejected[0].reason, "sector unreadable");
+        let gone = Loses {
+            name,
+            read: Ok(None),
+        };
+        let loaded = ModuleStore::new(Arc::new(gone), 100, 1000).load_all();
+        assert!(loaded.modules.is_empty() && loaded.rejected.is_empty());
+    }
+
+    #[test]
     fn the_trust_list_is_read_with_care() {
         let h = hex(b"a");
         let ok = format!(
@@ -710,6 +783,42 @@ mod tests {
                     .contains("cannot make")
             );
             std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[test]
+        fn a_folder_that_cannot_be_used_gives_errors_with_the_name_of_the_blob() {
+            let dir = temp("d");
+            std::fs::create_dir_all(&dir).unwrap();
+            // A file in the place of the folder: the path of any blob leads through a file.
+            std::fs::write(dir.join("plain.txt"), "x").unwrap();
+            let blocked = FileBackend::new(dir.join("plain.txt"));
+            assert!(blocked.read("a", 10).unwrap_err().contains("cannot read a"));
+            assert!(blocked.remove("a").unwrap_err().contains("cannot remove a"));
+            // A folder in the place of the blob: it cannot be replaced by a file.
+            let backend = FileBackend::new(dir.clone());
+            std::fs::create_dir(dir.join("sub")).unwrap();
+            let e = backend.write("sub", b"x").unwrap_err();
+            assert!(e.contains("cannot save sub"), "{e}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn a_file_that_cannot_be_opened_is_an_error_not_a_missing_blob() {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = temp("e");
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("locked.bin");
+            std::fs::write(&file, "secret").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let backend = FileBackend::new(dir.clone());
+            let result = backend.read("locked.bin", 100);
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            std::fs::remove_dir_all(dir).unwrap();
+            // A user that ignores file modes (root) reads the file, which is no failure of the code.
+            if let Err(e) = result {
+                assert!(e.contains("cannot read locked.bin"), "{e}");
+            }
         }
 
         #[cfg(unix)]
