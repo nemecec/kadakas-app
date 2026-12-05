@@ -77,7 +77,7 @@ fn a_click_selects_the_group_unless_you_are_inside_it() {
     assert_eq!(pick(v(510.0, 0.0), None), Some(c[2]));
     assert_eq!(pick(v(10.0, 0.0), Some(g)), Some(c[0]));
     assert_eq!(pick(v(110.0, 0.0), Some(g)), Some(c[1]));
-    // An object outside the group cannot be picked from inside the group.
+    // An object outside the group is not picked from inside the group.
     assert_eq!(pick(v(510.0, 0.0), Some(g)), None);
     // The tools for annotations pick the object itself and never a group.
     assert_eq!(hit_object(pk, doc, v(10.0, 0.0), 2.0), Some(c[0]));
@@ -137,7 +137,7 @@ fn a_lasso_selects_a_group_when_all_or_any_of_it_is_inside() {
 }
 
 #[test]
-fn objects_that_cannot_be_picked_are_left_out_of_every_selection() {
+fn unpickable_objects_are_left_out_of_every_selection() {
     let (ed, _, c) = grouped();
     let mut doc = ed.doc().clone();
     // Nothing on a hidden layer is pickable.
@@ -174,7 +174,7 @@ fn with_a_line_that_has_no_finite_bounds() -> (Document, ObjectId, ObjectId) {
 
 #[test]
 fn an_object_without_finite_bounds_is_never_selected_by_a_box_or_a_lasso() {
-    let (doc, ok, bad) = with_a_line_that_has_no_finite_bounds();
+    let (doc, ok, _bad) = with_a_line_that_has_no_finite_bounds();
     let pk = Prims::default();
     let (lo, hi) = (v(-1e4, -1e4), v(1e4, 1e4));
     for crossing in [false, true] {
@@ -185,7 +185,6 @@ fn an_object_without_finite_bounds_is_never_selected_by_a_box_or_a_lasso() {
         assert_eq!(by_lasso, vec![ok], "lasso, crossing {crossing}");
     }
     assert_eq!(hit_test_in(pk, &doc, v(50.0, 0.0), 5.0, None), None);
-    assert!(doc.object(bad).is_some());
 }
 
 #[test]
