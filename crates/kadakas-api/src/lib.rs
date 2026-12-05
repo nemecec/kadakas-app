@@ -42,6 +42,8 @@ mod libfiles;
 mod markup_api;
 mod massing_api;
 mod mesh_api;
+#[cfg(test)]
+mod own_checks_tests;
 mod pointer_api;
 pub use pointer_api::{
     Aim, EDGE_POINTS, PixelSize, PointerInput, READ_NOTE_MS, READS_PER_SECOND, REASON_DISABLED,
@@ -3249,5 +3251,54 @@ mod tests {
         exec(&mut s, circle_cmd(0.0));
         ok(&mut s, "render.png", json!({"width": 16, "height": 16}));
         assert_eq!(s.mesh_cache.builds, 2);
+    }
+
+    #[test]
+    fn a_saved_view_gives_its_camera_and_says_what_visibility_it_leaves_out() {
+        let mut s = Session::with_sequential_ids();
+        let layer = exec(&mut s, json!({"op": "add_layer", "name": "Trees"}))[0];
+        let class = exec(&mut s, json!({"op": "add_class", "name": "Walls"}))[0];
+        ok(
+            &mut s,
+            "saved_view.save",
+            json!({"name": "Base", "zoom": 0.2}),
+        );
+        let rev = s.editor.revision();
+        let r = ok(&mut s, "view.set", json!({"view": "base"}));
+        assert_eq!(r["saved_view"], "Base");
+        assert_eq!(r["layers_not_applied"], false);
+        assert!(s.applied_camera_only());
+        // A class that is hidden now differs from the one the view was saved with.
+        exec(
+            &mut s,
+            json!({"op": "modify_class", "id": class, "visible": false}),
+        );
+        let rev_hidden = s.editor.revision();
+        let r = ok(&mut s, "view.set", json!({"view": "base"}));
+        assert_eq!(r["layers_not_applied"], true);
+        assert_eq!(
+            s.editor.revision(),
+            rev_hidden,
+            "the document stays as it is"
+        );
+        exec(
+            &mut s,
+            json!({"op": "modify_class", "id": class, "visible": true}),
+        );
+        // So does another active layer.
+        exec(&mut s, json!({"op": "set_active", "layer": layer}));
+        let r = ok(&mut s, "view.set", json!({"view": "base"}));
+        assert_eq!(r["layers_not_applied"], true);
+        assert!(s.editor.revision() > rev);
+        // A projection and a mode still apply on top of the camera of the saved view.
+        let r = ok(
+            &mut s,
+            "view.set",
+            json!({"view": "base", "projection": "perspective", "mode": "wireframe"}),
+        );
+        assert_eq!(r["saved_view"], "Base");
+        assert_eq!(r["projection"], "perspective");
+        assert_eq!(r["mode"], "wireframe");
+        assert_eq!(s.view.projection, Projection::Perspective);
     }
 }

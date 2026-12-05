@@ -711,6 +711,48 @@ fn stl_export_options_notes_and_errors() {
 }
 
 #[test]
+fn the_stl_export_takes_every_plant_detail_and_the_obj_import_refuses_step_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Session::with_sequential_ids();
+    slab_with_hole(&mut s);
+    ok(
+        &mut s,
+        "execute",
+        json!({"command": {"op": "add_object", "shape": {"kind": "plant", "at": [5000, 0], "species": "Oak", "spread": 3000, "height": 8000}}}),
+    );
+    for detail in ["auto", "fine", "coarse", "billboard"] {
+        let out = path(dir.path(), &format!("{detail}.stl"));
+        let r = ok(
+            &mut s,
+            "export.file",
+            json!({"path": out, "options": {"plant_detail": detail}}),
+        );
+        assert!(
+            r["report"]["triangles"].as_u64().unwrap() >= 10,
+            "{detail}: {r}"
+        );
+        assert!(std::fs::metadata(&out).unwrap().len() > 84, "{detail}");
+    }
+    // The options of a STEP file mean nothing for an OBJ file.
+    let obj = write(dir.path(), "cube.obj", CUBE_OBJ.as_bytes());
+    let before = revision(&s);
+    for o in [
+        json!({"per_product": true}),
+        json!({"keep_exact": true}),
+        json!({"angle": 5}),
+    ] {
+        let e = err(&mut s, "import.file", json!({"path": obj, "options": o}));
+        assert_eq!(e.code, -32602, "{o}");
+        assert!(
+            e.message.contains("options of STEP files only"),
+            "{o}: {}",
+            e.message
+        );
+    }
+    assert_eq!(revision(&s), before, "nothing was imported");
+}
+
+#[test]
 fn to_surface_refusals_are_typed() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = Session::with_sequential_ids();

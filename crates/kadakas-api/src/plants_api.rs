@@ -862,10 +862,7 @@ mod tests {
     use super::*;
 
     fn ok(s: &mut Session, method: &str, params: Value) -> Value {
-        match s.handle(method, params) {
-            Ok(v) => v,
-            Err(e) => panic!("{method}: {}", e.message),
-        }
+        s.handle(method, params).expect(method)
     }
 
     fn fail(s: &mut Session, method: &str, params: Value) -> RpcError {

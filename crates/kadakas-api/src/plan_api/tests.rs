@@ -1809,3 +1809,518 @@ fn hardscape_plan_shows_an_inherited_joint_as_null_with_the_effective_one() {
     );
     check(&mut s, 8.0);
 }
+
+#[test]
+fn a_stray_piece_keeps_its_line_and_a_made_island_keeps_the_lot_lines() {
+    let mut s = Session::with_sequential_ids();
+    let mut ids = lot_with_an_island(&mut s);
+    // A line that sticks out of a corner of the lot is a dead end.
+    let stray = line(&mut s, [30_000.0, 0.0], [31_000.0, 0.0]);
+    ids.push(stray.clone());
+    let r = ok(
+        &mut s,
+        "region.from_curves",
+        json!({"ids": ids, "create": "polyline", "delete_source": true}),
+    );
+    assert_eq!(r["created"].as_array().unwrap().len(), 2);
+    let kept = r["kept_sources"].as_array().unwrap();
+    let stray_row = kept.iter().find(|k| k["id"] == stray).expect("stray kept");
+    assert!(
+        stray_row["reason"].as_str().unwrap().contains("dead end"),
+        "{stray_row}"
+    );
+    // The lot lines and the circle are gone, the stray line and the two polylines stay.
+    assert_eq!(ok(&mut s, "document.summary", json!({}))["object_count"], 3);
+    ok(&mut s, "undo", json!({}));
+    // Only the island is made: every source bounds the lot, which is left out, so nothing goes.
+    let r = ok(
+        &mut s,
+        "region.from_curves",
+        json!({"ids": ids, "create": "polyline", "regions": [[15000, 10000]], "delete_source": true}),
+    );
+    assert_eq!(r["created"].as_array().unwrap().len(), 1);
+    assert_eq!(r["kept_sources"].as_array().unwrap().len(), 6, "{r}");
+    assert_eq!(ok(&mut s, "document.summary", json!({}))["object_count"], 7);
+}
+
+#[test]
+fn the_fields_of_a_listed_course_are_checked_with_the_name_of_the_course() {
+    let mut s = Session::with_sequential_ids();
+    let id = slab(&mut s, 6000.0, 3000.0);
+    let path = json!([[0, 0], [3000, 0]]);
+    let src = line(&mut s, [0.0, 0.0], [5000.0, 0.0]);
+    let cases = [
+        (
+            json!({"name": "a", "path": path, "orientation": "flat"}),
+            "'orientation' must be soldier or stretcher",
+        ),
+        (
+            json!({"name": "a", "path": path, "corner": "round"}),
+            "'corner' must be miter, butt or corner_unit",
+        ),
+        (
+            json!({"name": "a", "along": 5}),
+            "'along' must be outline or hole:N",
+        ),
+        (json!({"name": "a", "path": "x"}), "'path'"),
+        (
+            json!({"name": "a", "path": path, "side": "up"}),
+            "'side' must be left, right or center",
+        ),
+        (
+            json!({"name": "a", "source": "00000000-0000-0000-0000-0000000000aa"}),
+            "does not exist",
+        ),
+        (
+            json!({"name": "a", "source": src, "side": "up"}),
+            "'side' must be left, right or center",
+        ),
+        (
+            json!({"name": "a", "along": "outline", "side": "up"}),
+            "'side' must be inside, outside, left, right or center",
+        ),
+    ];
+    for (course, want) in cases {
+        let m = fail(
+            &mut s,
+            "hardscape.course",
+            json!({"id": id, "courses": [course.clone()]}),
+        );
+        assert!(m.contains("course 'a'"), "{course}: {m}");
+        assert!(m.contains(want), "{course}: {m}");
+    }
+    // Nothing was stored by the refused calls.
+    let plan = ok(&mut s, "hardscape.plan", json!({"id": id}));
+    assert_eq!(plan["courses"], json!([]));
+}
+
+#[test]
+fn a_course_round_a_hole_takes_the_outside_and_a_curve_has_no_edge_to_align_to() {
+    let mut s = Session::with_sequential_ids();
+    let ids = lot_with_an_island(&mut s);
+    let st = style(&mut s, "running_bond");
+    let made = ok(
+        &mut s,
+        "region.from_curves",
+        json!({"ids": ids, "create": "hardscape", "style": st}),
+    );
+    let id = made["created"][0]["id"].clone();
+    // Without a side, a course along a hole runs on the paved side, outside the hole.
+    let r = ok(
+        &mut s,
+        "hardscape.course",
+        json!({"id": id, "courses": [{"name": "Ring", "along": "hole:0"}]}),
+    );
+    assert!(r["courses"][0]["units"].as_u64().unwrap() > 10, "{r}");
+    let plan = ok(&mut s, "hardscape.plan", json!({"id": id}));
+    assert_eq!(plan["plan"]["courses"][0]["side"], "right", "{plan}");
+    // A course along an arc has no straight edge: the note says the field starts at the curve.
+    let arc = add(
+        &mut s,
+        json!({"kind": "arc", "center": [5000, 5000], "radius": 2000, "start": 0.2, "end": 2.9}),
+    );
+    let r = ok(
+        &mut s,
+        "hardscape.course",
+        json!({"id": id, "name": "Bow", "source": arc, "align_field": true}),
+    );
+    let notes = r["notes"].to_string();
+    assert!(notes.contains("which is a curve"), "{notes}");
+    assert!(
+        r["aligned"]["edge"].is_null() || r["aligned"].is_null(),
+        "{r}"
+    );
+}
+
+#[test]
+fn align_field_needs_a_bond_and_removing_courses_needs_a_name_or_all() {
+    let mut s = Session::with_sequential_ids();
+    let hex = ok(
+        &mut s,
+        "unit_pattern.module_preset",
+        json!({"preset": "hexagon", "across_flats": 200}),
+    )["pattern"]
+        .clone();
+    ok(
+        &mut s,
+        "hardscape_style.create",
+        json!({"name": "Hex", "joints": {"kind": "module", "units": hex["units"], "a": hex["a"], "b": hex["b"], "spacing": 4}}),
+    );
+    let id = ok(
+        &mut s,
+        "hardscape.add",
+        json!({"boundary": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "style": "Hex"}),
+    )["id"]
+        .clone();
+    let m = fail(
+        &mut s,
+        "hardscape.course",
+        json!({"id": id, "name": "Kerb", "along": "outline", "unit_length": 200, "unit_width": 100, "align_field": true}),
+    );
+    assert!(m.contains("not a module"), "{m}");
+    // The refused call stored no course.
+    assert_eq!(
+        ok(&mut s, "hardscape.plan", json!({"id": id}))["courses"],
+        json!([])
+    );
+    let m = fail(&mut s, "hardscape.course_remove", json!({"id": id}));
+    assert!(m.contains("'names' or 'all'"), "{m}");
+    let m = fail(
+        &mut s,
+        "hardscape.course_remove",
+        json!({"id": id, "names": ["Kerb"]}),
+    );
+    assert!(m.contains("no course 'Kerb'"), "{m}");
+}
+
+#[test]
+fn a_zone_without_settings_gets_them_back_and_a_zone_takes_a_pattern() {
+    let mut s = Session::with_sequential_ids();
+    let id = slab(&mut s, 8000.0, 4000.0);
+    let l = line(&mut s, [3000.0, -50.0], [3000.0, 4050.0]);
+    ok(&mut s, "hardscape.split", json!({"id": id, "lines": [l]}));
+    // The zone settings go, the split line stays: the zones are still there without settings.
+    ok(
+        &mut s,
+        "hardscape.plan_clear",
+        json!({"id": id, "what": "zones"}),
+    );
+    let before = ok(&mut s, "hardscape.plan", json!({"id": id}));
+    assert_eq!(before["zones"].as_array().unwrap().len(), 2);
+    assert_eq!(before["plan"]["zones"], json!([]));
+    let r = ok(
+        &mut s,
+        "hardscape.zone_set",
+        json!({"id": id, "zone": 1, "name": "Yard",
+               "pattern": {"bond": "stack", "unit_length": 300, "unit_width": 150}}),
+    );
+    assert_eq!(r["changed"], true);
+    assert_eq!(r["name"], "Yard");
+    let plan = ok(&mut s, "hardscape.plan", json!({"id": id}));
+    let zone = &plan["plan"]["zones"][0];
+    assert_eq!(zone["name"], "Yard");
+    assert_eq!(zone["pattern"]["unit_length"], 300.0);
+    assert_eq!(zone["inherit_gap"], true);
+    // One undo step takes the setting away again.
+    ok(&mut s, "undo", json!({}));
+    assert_eq!(
+        ok(&mut s, "hardscape.plan", json!({"id": id}))["plan"]["zones"],
+        json!([])
+    );
+}
+
+#[test]
+fn a_region_inside_two_closed_shapes_is_told_to_be_an_island_by_the_shapes() {
+    let mut s = Session::with_sequential_ids();
+    // Two squares that overlap: the overlap lies inside both, but no face holds it.
+    let a = add(
+        &mut s,
+        json!({"kind": "rect", "min": [0, 0], "max": [2000, 2000]}),
+    );
+    let b = add(
+        &mut s,
+        json!({"kind": "rect", "min": [1000, 1000], "max": [3000, 3000]}),
+    );
+    let r = ok(
+        &mut s,
+        "region.from_curves",
+        json!({"ids": [a, b], "dry_run": true}),
+    );
+    let regions = r["regions"].as_array().unwrap();
+    assert_eq!(regions.len(), 3, "{r}");
+    let overlap = regions
+        .iter()
+        .find(|x| {
+            x["doubt"]
+                .as_str()
+                .is_some_and(|d| d.contains("lies inside 2 closed shapes"))
+        })
+        .unwrap_or_else(|| panic!("a doubtful region in {r}"));
+    assert_eq!(overlap["role"], "island?");
+    assert!((overlap["area_m2"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+    // Create does not make the doubtful one unless it is listed.
+    let made = ok(
+        &mut s,
+        "region.from_curves",
+        json!({"ids": [a, b], "create": "landscape_area"}),
+    );
+    assert_eq!(made["created"].as_array().unwrap().len(), 2, "{made}");
+}
+
+#[test]
+fn a_split_names_the_line_that_is_gone_and_the_zone_setting_that_is_unknown() {
+    let mut s = Session::with_sequential_ids();
+    let id = slab(&mut s, 8000.0, 4000.0);
+    for (p, word) in [
+        (
+            json!({"id": id, "lines": ["00000000-0000-0000-0000-0000000000aa"]}),
+            "line 0: object",
+        ),
+        (
+            json!({"id": id, "lines": [[[3000, -50], [3000, 4050]]], "zones": [{"seed": [1000, 1000], "colour": 1}]}),
+            "zone 0: unknown field",
+        ),
+        (
+            json!({"id": id, "lines": [[[3000, -50], [3000, 4050]]], "zones": [{"index": "first", "name": "A"}]}),
+            "zone 0: 'index' must be a number",
+        ),
+    ] {
+        let m = fail(&mut s, "hardscape.split", p.clone());
+        assert!(m.contains(word), "{p}: {m}");
+    }
+    // The refused calls left no plan.
+    assert_eq!(
+        ok(&mut s, "hardscape.plan", json!({"id": id}))["zones"],
+        json!([])
+    );
+}
+
+#[test]
+fn the_plan_of_a_hardscape_shows_a_zone_without_a_pattern_and_a_plan_without_courses() {
+    let mut s = Session::with_sequential_ids();
+    let id = slab(&mut s, 8000.0, 4000.0);
+    // Without zones and courses the plan has neither list.
+    let p = ok(&mut s, "hardscape.plan", json!({"id": id}));
+    assert!(
+        p["plan"]["zones"].as_array().is_none_or(Vec::is_empty),
+        "{p}"
+    );
+    assert!(
+        p["plan"]["courses"].as_array().is_none_or(Vec::is_empty),
+        "{p}"
+    );
+    // A zone with a name only has no pattern and no effective joint of its own.
+    let l = line(&mut s, [3000.0, -50.0], [3000.0, 4050.0]);
+    ok(
+        &mut s,
+        "hardscape.split",
+        json!({"id": id, "lines": [l], "zones": [{"seed": [6000, 2000], "name": "Yard"}]}),
+    );
+    let p = ok(
+        &mut s,
+        "hardscape.plan",
+        json!({"id": id, "outlines": true}),
+    );
+    let yard = p["plan"]["zones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|z| z["name"] == "Yard")
+        .expect("the zone with a name");
+    assert!(yard.get("effective_gap").is_none(), "{yard}");
+    assert!(yard["pattern"].is_null(), "{yard}");
+    assert!(p["plan"]["courses"].as_array().is_none_or(Vec::is_empty));
+    for z in p["zones"].as_array().unwrap() {
+        assert!(z["outline"].is_array(), "{z}");
+    }
+}
+
+#[test]
+fn an_align_field_edge_that_is_not_there_lists_the_longest_edges_and_counts_the_others() {
+    let mut s = Session::with_sequential_ids();
+    let id = slab(&mut s, 12_000.0, 12_000.0);
+    // A closed path with ten straight edges.
+    let ring: Vec<Value> = (0..10)
+        .map(|i| {
+            let a = f64::from(i) * std::f64::consts::TAU / 10.0;
+            json!([6000.0 + 3000.0 * a.cos(), 6000.0 + 3000.0 * a.sin()])
+        })
+        .collect();
+    let m = fail(
+        &mut s,
+        "hardscape.course",
+        json!({"id": id, "name": "Ring", "path": ring, "closed": true, "align_field": {"edge": 99}}),
+    );
+    assert!(m.contains("not a straight edge"), "{m}");
+    assert!(m.contains("(and 2 shorter)"), "{m}");
+}
+
+/// A call that skips the check of the parameters (the schema), as an internal caller does: the
+/// method looks at its input itself.
+fn raw(s: &mut Session, method: &str, params: Value) -> String {
+    let shown = format!("{method} {params}");
+    s.dispatch(method, params)
+        .expect_err(&format!("{shown} should fail"))
+        .message
+}
+
+#[test]
+fn every_method_of_the_plan_checks_its_own_input_when_the_schema_is_skipped() {
+    let mut s = Session::with_sequential_ids();
+    let id = slab(&mut s, 8000.0, 4000.0);
+    let lot = lot_with_an_island(&mut s);
+    let split_line = line(&mut s, [3000.0, -50.0], [3000.0, 4050.0]);
+    ok(
+        &mut s,
+        "hardscape.split",
+        json!({"id": id, "lines": [split_line]}),
+    );
+    let ghost = "00000000-0000-0000-0000-0000000000aa";
+    let revision = s.editor.revision();
+    let cases: Vec<(&str, Value, &str)> = vec![
+        ("hardscape.plan", json!(5), "params must be an object"),
+        ("hardscape.plan", json!({}), "give the 'id' of a hardscape"),
+        (
+            "hardscape.plan",
+            json!({"id": 5}),
+            "'id' must be an object ID",
+        ),
+        ("hardscape.plan", json!({"id": ghost}), "does not exist"),
+        (
+            "hardscape.plan",
+            json!({"id": id, "bogus": 1}),
+            "unknown field 'bogus'",
+        ),
+        (
+            "region.from_curves",
+            json!({"ids": 5}),
+            "'ids' must be a list of object IDs",
+        ),
+        (
+            "region.from_curves",
+            json!({"ids": lot, "dry_run": "yes"}),
+            "'dry_run' must be true or false",
+        ),
+        (
+            "region.from_curves",
+            json!({"ids": lot, "tolerance": "wide"}),
+            "'tolerance' must be a number",
+        ),
+        (
+            "region.from_curves",
+            json!({"ids": lot, "create": 5}),
+            "'create' must be hardscape",
+        ),
+        (
+            "region.from_curves",
+            json!({"ids": lot, "depths": 5}),
+            "'depths' must be even, odd or all",
+        ),
+        (
+            "region.from_curves",
+            json!({"ids": lot, "create": "polyline", "regions": 5}),
+            "'regions' must be a list",
+        ),
+        (
+            "region.from_curves",
+            json!({"ids": lot, "create": "polyline", "regions": [true]}),
+            "'regions' must be a list of region numbers",
+        ),
+        (
+            "region.from_curves",
+            json!({"ids": lot, "create": "polyline", "layer": 5}),
+            "'layer' must be an ID",
+        ),
+        (
+            "region.from_curves",
+            json!({"ids": lot, "create": "polyline", "class": 5}),
+            "'class' must be an ID",
+        ),
+        (
+            "hardscape.split",
+            json!({"id": id, "zone_units": "half"}),
+            "'zone_units' must be cut or centroid",
+        ),
+        (
+            "hardscape.split",
+            json!({"id": id, "lines": 5}),
+            "'lines' must be a list",
+        ),
+        (
+            "hardscape.split",
+            json!({"id": id, "lines": [ghost]}),
+            "line 0: object",
+        ),
+        (
+            "hardscape.split",
+            json!({"id": id, "lines": [[1, 2]]}),
+            "line 0:",
+        ),
+        (
+            "hardscape.split",
+            json!({"id": id, "lines": [true]}),
+            "line 0 must be an object ID or a list of vertices",
+        ),
+        (
+            "hardscape.split",
+            json!({"id": id, "zones": 5}),
+            "'zones' must be a list of zone settings",
+        ),
+        (
+            "hardscape.split",
+            json!({"id": id, "zones": [5]}),
+            "zone 0: must be an object",
+        ),
+        (
+            "hardscape.split",
+            json!({"id": id, "zones": [{"colour": 1}]}),
+            "zone 0: unknown field",
+        ),
+        (
+            "hardscape.split",
+            json!({"id": id, "zones": [{"index": "first"}]}),
+            "zone 0: 'index' must be a number",
+        ),
+        ("hardscape.zone_set", json!({"id": id}), "give 'zone'"),
+        (
+            "hardscape.zone_set",
+            json!({"id": id, "zone": 0, "clear": 5}),
+            "'clear' must be a list of setting names",
+        ),
+        (
+            "hardscape.zone_set",
+            json!({"id": id, "zone": 0, "name": 5}),
+            "'name' must be text",
+        ),
+        (
+            "hardscape.course",
+            json!({"id": id, "courses": 5}),
+            "'courses' must be a list",
+        ),
+        (
+            "hardscape.course",
+            json!({"id": id, "courses": [5]}),
+            "a course must be an object",
+        ),
+        (
+            "hardscape.course",
+            json!({"id": id, "courses": [{"name": "a", "along": "outline", "align_field": "yes"}]}),
+            "'align_field' must be true, false or {edge: n}",
+        ),
+        (
+            "hardscape.course_remove",
+            json!({"id": id, "names": 5}),
+            "'names' must be a list of text",
+        ),
+        (
+            "hardscape.plan_clear",
+            json!({"id": id, "what": "most"}),
+            "'what' must be all, splits, zones or courses",
+        ),
+        (
+            "hardscape.plan_clear",
+            json!({"ids": 5}),
+            "'ids' must be a list of object IDs",
+        ),
+        ("hardscape.plan_clear", json!({}), "give 'id' or 'ids'"),
+        (
+            "unit_pattern.check",
+            json!({"ids": 5}),
+            "'ids' must be a list of object IDs",
+        ),
+    ];
+    for (method, params, want) in cases {
+        let m = raw(&mut s, method, params.clone());
+        assert!(m.contains(want), "{method} {params}: {m}");
+    }
+    // Each refusal left the document as it was.
+    assert_eq!(s.editor.revision(), revision);
+    // The same ID twice in the list is one curve.
+    let r = s
+        .dispatch(
+            "region.from_curves",
+            json!({"ids": [lot[0], lot[0], lot[1], lot[2], lot[3]], "dry_run": true}),
+        )
+        .unwrap();
+    assert_eq!(r["regions"].as_array().unwrap().len(), 1, "{r}");
+}

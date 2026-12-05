@@ -416,8 +416,7 @@ mod tests {
     use super::*;
 
     fn ok(s: &mut Session, method: &str, p: Value) -> Value {
-        s.handle(method, p)
-            .unwrap_or_else(|e| panic!("{method}: {}", e.message))
+        s.handle(method, p).expect(method)
     }
 
     #[test]

@@ -1892,3 +1892,120 @@ fn issue_snapshots_survive_a_save_and_a_lazy_reopen_in_the_container() {
     let g = ok(&mut u, "issue.get", json!({"id": id, "snapshots": true}));
     assert!(g["viewpoints"][0]["snapshot_base64"].is_string());
 }
+
+#[test]
+fn every_issue_method_checks_its_own_input_when_the_schema_is_skipped() {
+    let mut s = session();
+    let id = new_issue(&mut s, "Gate");
+    let revision = s.editor.revision();
+    let cases: Vec<(&str, Value, &str)> = vec![
+        ("issue.get", json!(5), "params must be an object"),
+        ("issue.get", json!({}), "give id: the ID of an issue"),
+        (
+            "issue.get",
+            json!({"id": id, "snapshots": "yes"}),
+            "snapshots must be true or false",
+        ),
+        (
+            "issue.list",
+            json!({"assignee": 5}),
+            "assignee must be text",
+        ),
+        (
+            "issue.list",
+            json!({"origin": "alien"}),
+            "origin is user, agent, script or remote",
+        ),
+        ("issue.list", json!({"object": 5}), "object:"),
+        (
+            "issue.list",
+            json!({"status": "done"}),
+            "status is open, in_progress, resolved or closed",
+        ),
+        (
+            "issue.list",
+            json!({"sort": "random"}),
+            "sort is created, modified or status",
+        ),
+        (
+            "issue.update",
+            json!({"id": id, "bogus": 1}),
+            "unknown parameter bogus",
+        ),
+        (
+            "issue.update",
+            json!({"id": id, "assignee": 5}),
+            "assignee must be text or null",
+        ),
+        (
+            "issue.update",
+            json!({"id": id, "labels": 5}),
+            "labels must be a list of texts",
+        ),
+        ("issue.update", json!({"id": id, "objects": 5}), "objects:"),
+        (
+            "issue.update",
+            json!({"id": id, "point": "far"}),
+            "point is [x, y, z] or null",
+        ),
+        (
+            "issue.update",
+            json!({"id": id, "remove_viewpoints": 5}),
+            "remove_viewpoints:",
+        ),
+        (
+            "issue.comment",
+            json!({"id": id, "text": "x", "bogus": 1}),
+            "unknown parameter bogus",
+        ),
+        (
+            "issue.resolve",
+            json!({"id": id, "bogus": 1}),
+            "unknown parameter bogus",
+        ),
+        (
+            "issue.resolve",
+            json!({"id": id, "status": "done"}),
+            "status is resolved or closed",
+        ),
+        (
+            "issue.delete",
+            json!({"id": id, "bogus": 1}),
+            "unknown parameter bogus",
+        ),
+        (
+            "issue.export_bcf",
+            json!({"bogus": 1}),
+            "unknown parameter bogus",
+        ),
+        (
+            "issue.export_bcf",
+            json!({"version": "9"}),
+            "version is 3.0 or 2.1",
+        ),
+        (
+            "issue.import_bcf",
+            json!({"bogus": 1}),
+            "unknown parameter bogus",
+        ),
+        (
+            "issue.import_bcf",
+            json!({"base64": "AA==", "on_conflict": "sometimes"}),
+            "on_conflict is ask, skip, replace or keep_both",
+        ),
+        ("issue.import_bcf", json!({}), "give path or base64"),
+    ];
+    for (method, params, want) in cases {
+        let shown = format!("{method} {params}");
+        let e = s.dispatch(method, params).expect_err(&shown);
+        assert!(e.message.contains(want), "{shown}: {}", e.message);
+    }
+    assert_eq!(
+        s.editor.revision(),
+        revision,
+        "no refusal changed the drawing"
+    );
+    // Without parameters at all, the list is the list of everything.
+    let r = s.dispatch("issue.list", Value::Null).unwrap();
+    assert_eq!(r["total"], 1, "{r}");
+}

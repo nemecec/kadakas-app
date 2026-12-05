@@ -364,6 +364,84 @@ fn an_editor_takes_the_change_of_selection_set_once() {
     assert!(s.take_parts_change().is_none(), "taken once");
 }
 
+#[test]
+fn a_part_selection_counts_lists_and_clears_what_it_holds() {
+    use kadakas_api::PartSelection;
+    use kadakas_core::model::ObjectId;
+    use kadakas_core::uid::Uid;
+    let a = ObjectId(Uid::parse("00000000-0000-0000-0000-00000000000a").unwrap());
+    let b = ObjectId(Uid::parse("00000000-0000-0000-0000-00000000000b").unwrap());
+    let mut p = PartSelection::new([(a, 3), (a, 1), (b, 2), (a, 3)], [(b, 7)]);
+    assert!(!p.is_empty());
+    assert_eq!(p.len(), 4, "the same face twice counts once");
+    assert_eq!(p.faces().collect::<Vec<_>>(), vec![(a, 1), (a, 3), (b, 2)]);
+    assert_eq!(p.edges().collect::<Vec<_>>(), vec![(b, 7)]);
+    assert_eq!(
+        p.to_json(),
+        json!({"faces": {a.to_string(): [1, 3], b.to_string(): [2]}, "edges": {b.to_string(): [7]}})
+    );
+    p.clear();
+    assert!(p.is_empty());
+    assert_eq!(p.len(), 0);
+    assert_eq!(p, PartSelection::default());
+}
+
+#[test]
+fn a_host_without_a_part_editor_refuses_parts_and_drops_the_ones_it_had() {
+    let mut s = Session::with_sequential_ids();
+    let (model, faces, _) = box_model(&mut s);
+    ok(
+        &mut s,
+        "selection.set",
+        json!({"faces": {model.clone(): [faces[0]]}}),
+    );
+    s.set_parts_supported(false);
+    assert_eq!(
+        ok(&mut s, "selection.get", json!({}))["faces"],
+        json!({}),
+        "the parts it had are gone"
+    );
+    let e = err(
+        &mut s,
+        "selection.set",
+        json!({"faces": {model.clone(): [faces[0]]}}),
+    );
+    assert_eq!(error_id(&e), "parts_not_supported");
+    // An empty list asks for no part, so it is no refusal.
+    ok(
+        &mut s,
+        "selection.set",
+        json!({"faces": {model.clone(): []}}),
+    );
+    // The editor that says yes again takes parts.
+    s.set_parts_supported(true);
+    ok(
+        &mut s,
+        "selection.set",
+        json!({"faces": {model.clone(): [faces[0]]}}),
+    );
+    assert_eq!(s.parts_now().len(), 1);
+}
+
+#[test]
+fn a_selection_of_too_many_parts_is_refused_with_a_limit() {
+    let mut s = Session::with_sequential_ids();
+    let (model, faces, _) = box_model(&mut s);
+    let many = vec![faces[0]; 100_001];
+    let e = err(
+        &mut s,
+        "selection.set",
+        json!({"faces": {model.clone(): many}}),
+    );
+    assert_eq!(e.kind, "limit");
+    assert!(e.message.contains("at most 100000"), "{}", e.message);
+    assert_eq!(
+        ok(&mut s, "selection.get", json!({}))["faces"],
+        json!({}),
+        "a refused call leaves the selection as it was"
+    );
+}
+
 // ---------------------------------------------------------------- the review of AGR-09
 
 #[test]

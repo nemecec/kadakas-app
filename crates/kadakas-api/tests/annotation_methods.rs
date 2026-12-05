@@ -720,3 +720,150 @@ fn the_area_tag_style_labels_areas_on_layers_and_sheets() {
         json!(["1033.3 ft\u{b2}"])
     );
 }
+
+#[test]
+fn a_layer_and_a_class_are_found_by_name_and_a_missing_one_is_told() {
+    let mut s = Session::with_sequential_ids();
+    let model = ok(
+        &mut s,
+        "execute",
+        json!({"command": {"op": "add_layer", "name": "Model"}}),
+    );
+    let model = model["created"][0].clone();
+    exec(&mut s, json!({"op": "add_class", "name": "Walls"}));
+    let t = ok(
+        &mut s,
+        "annotation.text",
+        json!({"at": [0, 0], "text": "Hello", "layer": " model ", "class": "walls"}),
+    );
+    let got = ok(&mut s, "objects.get", json!({"id": t["id"]}));
+    assert_eq!(got["layer"], model);
+    // The list takes the layer by name or by ID and finds the text on it.
+    for layer in [json!("Model"), model.clone()] {
+        let listed = ok(&mut s, "annotation.list", json!({"layer": layer}));
+        assert_eq!(listed["items"].as_array().unwrap().len(), 1, "{listed}");
+    }
+    // A name that no layer or class has is refused, and a number is no reference at all.
+    for (p, word) in [
+        (
+            json!({"at": [0, 0], "text": "x", "layer": "Nope"}),
+            "no layer",
+        ),
+        (
+            json!({"at": [0, 0], "text": "x", "class": "Nope"}),
+            "no class",
+        ),
+    ] {
+        let m = err(&mut s, "annotation.text", p.clone());
+        assert!(m.contains(word), "{p}: {m}");
+    }
+    let m = err(&mut s, "annotation.list", json!({"layer": "Nope"}));
+    assert!(m.contains("no layer"), "{m}");
+    // Nothing but the one text was made.
+    let all = ok(&mut s, "annotation.list", json!({}));
+    assert_eq!(all["items"].as_array().unwrap().len(), 1, "{all}");
+}
+
+#[test]
+fn an_anchor_names_its_target_or_says_what_is_missing() {
+    let mut s = Session::with_sequential_ids();
+    let ln = line(&mut s, [0.0, 0.0], [5000.0, 0.0]);
+    for (method, p, word) in [
+        (
+            "dimension.add",
+            json!({"mode": "horizontal", "anchors": [{"object": ln}, {"object": ln}]}),
+            "an anchor needs vertex, edge or center",
+        ),
+        (
+            "dimension.add",
+            json!({"mode": "horizontal", "anchors": [{"vertex": 0}, {"vertex": 1}]}),
+            "an anchor needs object",
+        ),
+        (
+            "callout.add",
+            json!({"at": [0, 0]}),
+            "give leaders, or tip for one leader",
+        ),
+    ] {
+        let m = err(&mut s, method, p.clone());
+        assert!(m.contains(word), "{method} {p}: {m}");
+    }
+    // An anchor that already names its target is taken as it is.
+    let d = ok(
+        &mut s,
+        "dimension.add",
+        json!({"mode": "horizontal", "anchors": [
+            {"object": ln, "target": {"at": "vertex", "index": 0}},
+            {"object": ln, "target": {"at": "vertex", "index": 1}}]}),
+    );
+    assert_eq!(d["texts"], json!(["5000"]));
+    // The refused calls made nothing but this dimension.
+    assert_eq!(
+        ok(&mut s, "annotation.list", json!({}))["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_text_style_goes_on_a_callout_a_legend_and_a_scale_bar() {
+    let mut s = Session::with_sequential_ids();
+    let ln = line(&mut s, [0.0, 0.0], [5000.0, 0.0]);
+    ok(
+        &mut s,
+        "text_style.create",
+        json!({"name": "Big", "size_mm": 6}),
+    );
+    let callout = ok(
+        &mut s,
+        "callout.add",
+        json!({"at": [3000, 3000], "leaders": [{"object": ln, "vertex": 1}], "text": "Gate"}),
+    )["id"]
+        .as_uid()
+        .unwrap();
+    let legend = ok(
+        &mut s,
+        "legend.add",
+        json!({"at": [0, -5000], "title": "Plants"}),
+    )["id"]
+        .as_uid()
+        .unwrap();
+    let bar = ok(&mut s, "scale_bar.add", json!({"at": [0, 0], "segment": 5}))["id"]
+        .as_uid()
+        .unwrap();
+    let r = ok(
+        &mut s,
+        "annotation.apply_text_style",
+        json!({"ids": [callout, legend, bar], "style": "Big"}),
+    );
+    assert_eq!(r["changed"], 3);
+    for id in [callout, legend, bar] {
+        assert!(item(&mut s, id)["annotation"]["style"].is_string());
+    }
+    // One undo takes the style from all three again.
+    ok(&mut s, "undo", json!({}));
+    for id in [callout, legend, bar] {
+        assert!(item(&mut s, id)["annotation"]["style"].is_null());
+    }
+}
+
+#[test]
+fn a_missing_layer_name_lists_twelve_candidates_and_then_dots() {
+    let mut s = Session::with_sequential_ids();
+    for i in 0..14 {
+        exec(
+            &mut s,
+            json!({"op": "add_layer", "name": format!("Beds {i}")}),
+        );
+    }
+    let m = err(&mut s, "annotation.list", json!({"layer": "Nope"}));
+    assert!(m.ends_with(", ..."), "{m}");
+    assert_eq!(m.matches('"').count(), 2 + 2 * 12, "{m}");
+    // With 12 layers or less the list is complete.
+    let mut t = Session::with_sequential_ids();
+    exec(&mut t, json!({"op": "add_layer", "name": "Beds"}));
+    let m = err(&mut t, "annotation.list", json!({"layer": "Nope"}));
+    assert!(m.ends_with("\"Beds\""), "{m}");
+}

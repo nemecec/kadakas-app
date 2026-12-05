@@ -1642,4 +1642,19 @@ mod tests {
             .unwrap();
         assert!(png.is_lazy() && png.len() > 1000);
     }
+
+    #[test]
+    fn a_save_spec_takes_its_form_from_the_extension_and_starts_without_consent() {
+        let plain = SaveSpec::from_extension(Path::new("/x/Plan.JSON"), Vec::new());
+        assert_eq!(plain.form, Form::Json);
+        for other in ["plan.kad", "plan", "plan.json.bak"] {
+            let spec = SaveSpec::from_extension(Path::new(other), Vec::new());
+            assert_eq!(spec.form, Form::Container, "{other}");
+        }
+        for spec in [plain, SaveSpec::container()] {
+            assert!(spec.keep.is_empty());
+            assert!(!spec.anchor && !spec.skip_missing && !spec.allow_overwrite);
+        }
+        assert_eq!(SaveSpec::container().form, Form::Container);
+    }
 }

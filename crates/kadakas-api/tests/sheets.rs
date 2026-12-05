@@ -245,6 +245,69 @@ fn project_data() {
 }
 
 #[test]
+fn a_new_project_guid_replaces_the_old_one_in_one_undo_step() {
+    let mut s = Session::with_sequential_ids();
+    let first = call(&mut s, "project.new_guid", json!({}))["guid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!first.is_empty());
+    assert_eq!(call(&mut s, "project.get", json!({}))["guid"], first);
+    let second = call(&mut s, "project.new_guid", json!({}))["guid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(first, second);
+    assert_eq!(call(&mut s, "project.get", json!({}))["guid"], second);
+    call(&mut s, "undo", json!({}));
+    assert_eq!(call(&mut s, "project.get", json!({}))["guid"], first);
+}
+
+#[test]
+fn a_viewport_takes_a_render_style_by_name_and_loses_it_with_null() {
+    let mut s = model();
+    call(
+        &mut s,
+        "render_style.create",
+        json!({"name": "Clay", "mode": "shaded"}),
+    );
+    let sheet = call(&mut s, "sheet.create", json!({"name": "S", "paper": "a3"}))["layer"]
+        .as_uid()
+        .unwrap();
+    let vp = call(
+        &mut s,
+        "viewport.create",
+        json!({"sheet": sheet, "name": "Main", "render_style": "Clay"}),
+    );
+    let id = vp["id"].as_uid().unwrap();
+    let styled = call(&mut s, "viewport.get", json!({"id": id}));
+    assert!(styled["render_style"].is_string(), "{styled}");
+    call(
+        &mut s,
+        "viewport.update",
+        json!({"id": id, "render_style": null}),
+    );
+    assert!(call(&mut s, "viewport.get", json!({"id": id}))["render_style"].is_null());
+    call(
+        &mut s,
+        "viewport.update",
+        json!({"id": id, "render_style": "clay"}),
+    );
+    assert_eq!(
+        call(&mut s, "viewport.get", json!({"id": id}))["render_style"],
+        styled["render_style"]
+    );
+    assert!(
+        fail(
+            &mut s,
+            "viewport.update",
+            json!({"id": id, "render_style": "nowhere"})
+        )
+        .contains("nowhere")
+    );
+}
+
+#[test]
 fn viewports_fit_the_model_and_update_live() {
     let mut s = model();
     let sheet = call(&mut s, "sheet.create", json!({"name": "S", "paper": "a3"}))["layer"]

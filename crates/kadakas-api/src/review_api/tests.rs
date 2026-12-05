@@ -841,3 +841,25 @@ fn the_defaults_have_no_practical_count_limit_and_a_note_comes_once_past_500() {
         assert_eq!(r.get("notes").is_some(), crossed, "{i}");
     }
 }
+
+#[test]
+fn a_version_names_the_origin_of_the_work_that_made_it() {
+    let mut s = Session::with_sequential_ids();
+    rect(&mut s, 0);
+    for (origin, name) in [
+        (Origin::User, "user"),
+        (Origin::Agent, "agent"),
+        (Origin::Script, "script"),
+        (Origin::Remote, "remote"),
+    ] {
+        s.editor.set_origin(origin);
+        let id = create(&mut s, name);
+        let got = ok(&mut s, "version.get", json!({"id": id}));
+        assert_eq!(got["version"]["origin"], name, "{got}");
+    }
+    // The name of the session author follows the origin when nobody gave a name.
+    s.editor.set_origin(Origin::Script);
+    assert_eq!(session_author(&s), "script");
+    s.set_identity("Ann");
+    assert_eq!(session_author(&s), "Ann");
+}
