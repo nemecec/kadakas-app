@@ -1,5 +1,6 @@
 use super::*;
 use crate::PathPolicy;
+use crate::own_checks_tests::refused;
 use base64::Engine;
 use kadakas_core::uid::AsUid;
 
@@ -1010,7 +1011,6 @@ fn every_presentation_method_checks_its_own_input_when_the_schema_is_skipped() {
     let mut s = Session::with_sequential_ids();
     let rect = slab(&mut s, 0, 0, 1000, 1000, 50, json!([200, 200, 200, 255]));
     ok(&mut s, "material.create", json!({"name": "Teak"}));
-    let revision = s.editor.revision();
     let cases: Vec<(&str, Value, &str)> = vec![
         ("material.get", json!({}), "missing 'id'"),
         ("material.create", json!({}), "missing 'name'"),
@@ -1143,16 +1143,7 @@ fn every_presentation_method_checks_its_own_input_when_the_schema_is_skipped() {
             "unknown key 'mystery'",
         ),
     ];
-    for (method, params, want) in cases {
-        let shown = format!("{method} {params}");
-        let m = s.dispatch(method, params).expect_err(&shown).message;
-        assert!(m.contains(want), "{shown}: {m}");
-    }
-    assert_eq!(
-        s.editor.revision(),
-        revision,
-        "no refusal changed the drawing"
-    );
+    refused(&mut s, cases);
     // A georeference with a coordinate system that nobody knows gives no place for the sun.
     ok(
         &mut s,

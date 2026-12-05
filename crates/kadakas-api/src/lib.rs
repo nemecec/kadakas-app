@@ -3268,6 +3268,7 @@ mod tests {
         assert_eq!(r["saved_view"], "Base");
         assert_eq!(r["layers_not_applied"], false);
         assert!(s.applied_camera_only());
+        assert_eq!(s.editor.revision(), rev, "a view change leaves the drawing");
         // A class that is hidden now differs from the one the view was saved with.
         exec(
             &mut s,

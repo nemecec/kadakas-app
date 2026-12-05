@@ -706,7 +706,7 @@ mod tests {
         )
         .unwrap();
         let g = json!({"command": {"op": "set_georeference", "georef": {"crs": "EPSG:3067", "origin": [385000.0, 6672000.0]}}});
-        let _ = s.handle("execute", g);
+        s.handle("execute", g).unwrap();
         (s, ids)
     }
 

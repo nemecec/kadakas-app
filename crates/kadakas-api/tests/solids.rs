@@ -625,8 +625,8 @@ fn a_solid_is_added_into_a_group_when_the_call_names_one() {
     }
     // One undo step takes the last solid out again.
     ok(&mut s, "undo", json!({}));
-    assert!(
-        s.handle("polygon3d.get", json!({"id": polygon})).is_err(),
-        "the polygon is gone"
-    );
+    let e = s
+        .handle("polygon3d.get", json!({"id": polygon}))
+        .expect_err("the polygon is gone");
+    assert!(e.message.contains("does not exist"), "{}", e.message);
 }

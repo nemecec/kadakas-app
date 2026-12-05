@@ -1,4 +1,5 @@
 use super::*;
+use crate::own_checks_tests::refused;
 use kadakas_core::uid::AsUid;
 
 fn ok(s: &mut Session, method: &str, params: Value) -> Value {
@@ -2051,6 +2052,7 @@ fn a_region_inside_two_closed_shapes_is_told_to_be_an_island_by_the_shapes() {
 fn a_split_names_the_line_that_is_gone_and_the_zone_setting_that_is_unknown() {
     let mut s = Session::with_sequential_ids();
     let id = slab(&mut s, 8000.0, 4000.0);
+    let revision = s.editor.revision();
     for (p, word) in [
         (
             json!({"id": id, "lines": ["00000000-0000-0000-0000-0000000000aa"]}),
@@ -2067,6 +2069,7 @@ fn a_split_names_the_line_that_is_gone_and_the_zone_setting_that_is_unknown() {
     ] {
         let m = fail(&mut s, "hardscape.split", p.clone());
         assert!(m.contains(word), "{p}: {m}");
+        assert_eq!(s.editor.revision(), revision, "{p}: the drawing changed");
     }
     // The refused calls left no plan.
     assert_eq!(
@@ -2135,15 +2138,6 @@ fn an_align_field_edge_that_is_not_there_lists_the_longest_edges_and_counts_the_
     assert!(m.contains("(and 2 shorter)"), "{m}");
 }
 
-/// A call that skips the check of the parameters (the schema), as an internal caller does: the
-/// method looks at its input itself.
-fn raw(s: &mut Session, method: &str, params: Value) -> String {
-    let shown = format!("{method} {params}");
-    s.dispatch(method, params)
-        .expect_err(&format!("{shown} should fail"))
-        .message
-}
-
 #[test]
 fn every_method_of_the_plan_checks_its_own_input_when_the_schema_is_skipped() {
     let mut s = Session::with_sequential_ids();
@@ -2156,7 +2150,6 @@ fn every_method_of_the_plan_checks_its_own_input_when_the_schema_is_skipped() {
         json!({"id": id, "lines": [split_line]}),
     );
     let ghost = "00000000-0000-0000-0000-0000000000aa";
-    let revision = s.editor.revision();
     let cases: Vec<(&str, Value, &str)> = vec![
         ("hardscape.plan", json!(5), "params must be an object"),
         ("hardscape.plan", json!({}), "give the 'id' of a hardscape"),
@@ -2309,12 +2302,7 @@ fn every_method_of_the_plan_checks_its_own_input_when_the_schema_is_skipped() {
             "'ids' must be a list of object IDs",
         ),
     ];
-    for (method, params, want) in cases {
-        let m = raw(&mut s, method, params.clone());
-        assert!(m.contains(want), "{method} {params}: {m}");
-    }
-    // Each refusal left the document as it was.
-    assert_eq!(s.editor.revision(), revision);
+    refused(&mut s, cases);
     // The same ID twice in the list is one curve.
     let r = s
         .dispatch(

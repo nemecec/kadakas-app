@@ -1055,13 +1055,19 @@ mod tests {
     fn secrets_in_a_report_and_in_the_call_log_are_scrubbed() {
         let mut s = s_with_plants();
         let secret = "Zq81xKd0Pa77";
-        let _ = s.handle(
-            "file.open",
-            json!({"path": format!("/home/{secret}/plans/g.kad"), "token": secret}),
+        assert!(
+            s.handle(
+                "file.open",
+                json!({"path": format!("/home/{secret}/plans/g.kad"), "token": secret}),
+            )
+            .is_err()
         );
-        let _ = s.handle(
-            "edit.nope",
-            json!({"mail": format!("{secret}@example.com")}),
+        assert!(
+            s.handle(
+                "edit.nope",
+                json!({"mail": format!("{secret}@example.com")}),
+            )
+            .is_err()
         );
         submit(
             &mut s,
