@@ -75,7 +75,7 @@ mod unit {
     use crate::typed;
 
     /// The plug-in engine turns off every proposal that the plug-in allowlist leaves out, and the
-    /// script module runs on that same engine. So the module must need nothing else.
+    /// script module runs on that same engine. So the module needs nothing else.
     #[test]
     fn the_script_module_stays_inside_the_plugin_allowlist() {
         kadakas_plugin::harden::validate(MODULE).unwrap();
