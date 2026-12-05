@@ -121,9 +121,32 @@ fn the_snap_points_of_point_shapes_are_their_places() {
             p(7.0, 8.0, Kind::Endpoint)
         ]
     );
-    // A shape with a box gives its corners and middles, and a shape without a place gives nothing.
-    let boxed = at(json!({"kind": "viewport", "min": [0, 0], "max": [10, 10],
-        "center": [0, 0], "scale": 100}));
-    assert!(!boxed.is_empty() && boxed.iter().all(|(_, k)| *k != Kind::Center));
+    // A shape with a box gives its 4 corners as points and its 4 sides as edges (the middle of
+    // a side is found from the edge), and a shape without a place gives nothing.
+    let mut g = Geometry::default();
+    g.add_shape(&shape(
+        json!({"kind": "viewport", "min": [0, 0], "max": [10, 10],
+        "center": [0, 0], "scale": 100}),
+    ));
+    let points: Vec<_> = g.points.iter().map(|q| (q.p, q.kind)).collect();
+    assert_eq!(
+        points,
+        [
+            p(0.0, 0.0, Kind::Endpoint),
+            p(10.0, 0.0, Kind::Endpoint),
+            p(10.0, 10.0, Kind::Endpoint),
+            p(0.0, 10.0, Kind::Endpoint)
+        ]
+    );
+    let middles: Vec<DVec2> = g.edges.iter().map(|e| e.point(0.5)).collect();
+    assert_eq!(
+        middles,
+        [
+            DVec2::new(5.0, 0.0),
+            DVec2::new(10.0, 5.0),
+            DVec2::new(5.0, 10.0),
+            DVec2::new(0.0, 5.0)
+        ]
+    );
     assert!(at(json!({"kind": "group", "name": "g"})).is_empty());
 }

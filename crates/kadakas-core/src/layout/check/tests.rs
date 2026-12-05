@@ -643,7 +643,9 @@ fn the_coverage_of_the_groups_alone_finds_a_hole_and_says_nothing_about_a_full_c
         "{text}"
     );
     assert!(text.contains("hole") && text.ends_with("unit_pattern.check lists them"));
-    assert!(!text.contains("and"), "{text}");
+    // One place: no separator between places and no "and N more" at the end.
+    assert!(!text.contains("; "), "{text}");
+    assert!(!text.contains(" more"), "{text}");
 }
 
 #[test]

@@ -1532,7 +1532,7 @@ mod tests {
     }
 
     #[test]
-    fn every_category_can_be_read_and_turned_on_by_its_name() {
+    fn every_category_is_read_and_turned_on_by_its_name() {
         let mut set = SnapSet::OFF;
         assert!(!set.any());
         for name in SnapSet::NAMES {
