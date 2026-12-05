@@ -176,3 +176,32 @@ fn a_pointer_move_gets_less_fuel_than_a_click() {
     assert!(loaded.tool(b"{}", false).is_ok());
     assert!(loaded.describe().is_ok());
 }
+
+#[test]
+fn every_kind_of_error_reads_as_a_sentence_and_the_default_engine_has_a_name() {
+    let say = |e: PluginError| e.to_string();
+    assert_eq!(
+        say(PluginError::Invalid("x".into())),
+        "the plug-in module is not valid: x"
+    );
+    assert_eq!(
+        say(PluginError::Limit("x".into())),
+        "the plug-in went over a limit: x"
+    );
+    assert_eq!(say(PluginError::Trap("x".into())), "the plug-in crashed: x");
+    assert_eq!(
+        say(PluginError::BadOutput("x".into())),
+        "the plug-in gave a bad answer: x"
+    );
+    assert_eq!(say(PluginError::Guest("x".into())), "the plug-in failed: x");
+    // A refusal and a missing engine are shown as they are.
+    assert_eq!(say(PluginError::Refused("no trust".into())), "no trust");
+    assert_eq!(
+        say(PluginError::Unsupported("no engine".into())),
+        "no engine"
+    );
+    assert_eq!(
+        crate::native::WasmtimeRuntime::default().name(),
+        crate::native::WasmtimeRuntime::new().name()
+    );
+}

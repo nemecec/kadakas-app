@@ -2,7 +2,9 @@
 //! through `kadakas.call` and `kadakas.read`. They run on the native engine and on the metered
 //! engine of the browser (on a plain compiler), and both must agree.
 
-use crate::metered::MeteredRuntime;
+use std::rc::Rc;
+
+use crate::metered::{Compiler, HostLink, MeteredRuntime, RawError, RawInstance, RawModule};
 use crate::runtime::{HostReply, HostedModule, Limits, PluginError, PluginRuntime};
 use crate::testkit::PlainCompiler;
 use crate::{native::WasmtimeRuntime, runtime::HOST_MODULE};
@@ -319,4 +321,244 @@ fn a_module_that_cannot_allocate_is_out_of_memory() {
         );
         assert!(e.to_string().contains("out of memory"), "{name}: {e}");
     }
+}
+
+#[test]
+fn a_crash_and_a_deep_recursion_of_a_hosted_module_are_told_apart() {
+    let crash = echo_module("(unreachable)", "");
+    let deep = echo_module("(call $deep) (i64.const 0)", "(func $deep (call $deep))");
+    for (name, rt) in runtimes() {
+        let mut host = |_: &[u8]| HostReply::Reply(Vec::new());
+        let e = load(&*rt, &crash)
+            .unwrap()
+            .run(b"x", &mut host, &|| None)
+            .unwrap_err();
+        assert!(matches!(e, PluginError::Trap(_)), "{name}: {e:?}");
+        assert!(e.to_string().contains("crashed"), "{name}: {e}");
+        let e = load(&*rt, &deep)
+            .unwrap()
+            .run(b"x", &mut host, &|| None)
+            .unwrap_err();
+        assert!(matches!(e, PluginError::Limit(_)), "{name}: {e:?}");
+    }
+}
+
+#[test]
+fn a_start_function_that_fails_stops_the_run_on_both_engines() {
+    let crash = echo_module(ECHO, "(func $boom (unreachable)) (start $boom)");
+    let deep = echo_module(ECHO, "(func $r (call $r)) (start $r)");
+    for (name, rt) in runtimes() {
+        let mut host = |_: &[u8]| HostReply::Reply(Vec::new());
+        let e = load(&*rt, &crash)
+            .unwrap()
+            .run(b"x", &mut host, &|| None)
+            .unwrap_err();
+        assert!(matches!(e, PluginError::Trap(_)), "{name}: {e:?}");
+        let e = load(&*rt, &deep)
+            .unwrap()
+            .run(b"x", &mut host, &|| None)
+            .unwrap_err();
+        assert!(matches!(e, PluginError::Limit(_)), "{name}: {e:?}");
+    }
+}
+
+#[test]
+fn initialize_runs_before_run_and_a_failing_one_stops_the_run() {
+    // `_initialize` writes the byte 7 to the address 8200, and `run` answers with that byte.
+    let init = echo_module(
+        "(i64.or (i64.shl (i64.const 8200) (i64.const 32)) (i64.const 1))",
+        "(func (export \"_initialize\") (i32.store8 (i32.const 8200) (i32.const 7)))",
+    );
+    let failing = echo_module(ECHO, "(func (export \"_initialize\") (unreachable))");
+    for (name, rt) in runtimes() {
+        let mut host = |_: &[u8]| HostReply::Reply(Vec::new());
+        let out = load(&*rt, &init)
+            .unwrap()
+            .run(b"x", &mut host, &|| None)
+            .unwrap();
+        assert_eq!(out, [7], "{name}");
+        let e = load(&*rt, &failing)
+            .unwrap()
+            .run(b"x", &mut host, &|| None)
+            .unwrap_err();
+        assert!(matches!(e, PluginError::Trap(_)), "{name}: {e:?}");
+    }
+}
+
+#[test]
+fn a_request_outside_the_memory_stops_the_run_without_reaching_the_host() {
+    let wild = echo_module(
+        "(drop (call $call (i32.const 0x7ffffff0) (i32.const 64))) (i64.const 0)",
+        "",
+    );
+    for (name, rt) in runtimes() {
+        let mut calls = 0;
+        let mut host = |_: &[u8]| {
+            calls += 1;
+            HostReply::Reply(Vec::new())
+        };
+        let e = load(&*rt, &wild)
+            .unwrap()
+            .run(b"x", &mut host, &|| None)
+            .unwrap_err();
+        assert!(matches!(e, PluginError::Trap(_)), "{name}: {e:?}");
+        assert_eq!(calls, 0, "{name}");
+    }
+}
+
+#[test]
+fn a_hosted_module_that_runs_too_long_without_a_call_is_stopped_by_the_clock() {
+    let spin = echo_module("(loop $l (br $l)) (i64.const 0)", "");
+    let limits = Limits {
+        // Plenty of fuel: only the clock of the engine ends this run.
+        fuel: u64::MAX / 4,
+        max_millis: 60,
+        ..small()
+    };
+    let m = WasmtimeRuntime::new().load_hosted(&spin, &limits).unwrap();
+    let mut host = |_: &[u8]| HostReply::Reply(Vec::new());
+    let e = m.run(b"x", &mut host, &|| None).unwrap_err();
+    assert!(
+        matches!(&e, PluginError::Limit(m) if m.contains("ran for more than 60 ms")),
+        "{e:?}"
+    );
+}
+
+/// A compiler around the plain one with instances that have only the required methods of
+/// `RawInstance`: no `_initialize` of their own. `hosted` says if its modules make hosted
+/// instances.
+struct Bare {
+    inner: PlainCompiler,
+    hosted: bool,
+}
+
+struct BareModule {
+    inner: Box<dyn RawModule>,
+    hosted: bool,
+}
+
+struct BareInstance(Box<dyn RawInstance>);
+
+impl Compiler for Bare {
+    fn name(&self) -> &'static str {
+        "bare"
+    }
+
+    fn compile(&self, wasm: &[u8]) -> Result<Box<dyn RawModule>, PluginError> {
+        Ok(Box::new(BareModule {
+            inner: self.inner.compile(wasm)?,
+            hosted: self.hosted,
+        }))
+    }
+}
+
+impl RawModule for BareModule {
+    fn exports(&self) -> Vec<String> {
+        self.inner.exports()
+    }
+
+    fn import_count(&self) -> usize {
+        self.inner.import_count()
+    }
+
+    fn instantiate(&self) -> Result<Box<dyn RawInstance>, RawError> {
+        self.inner.instantiate()
+    }
+
+    fn instantiate_hosted(&self, link: Rc<dyn HostLink>) -> Result<Box<dyn RawInstance>, RawError> {
+        if self.hosted {
+            Ok(Box::new(BareInstance(self.inner.instantiate_hosted(link)?)))
+        } else {
+            // The default of the trait.
+            struct Nothing;
+            impl RawModule for Nothing {
+                fn exports(&self) -> Vec<String> {
+                    Vec::new()
+                }
+                fn import_count(&self) -> usize {
+                    0
+                }
+                fn instantiate(&self) -> Result<Box<dyn RawInstance>, RawError> {
+                    unreachable!()
+                }
+            }
+            Nothing.instantiate_hosted(link)
+        }
+    }
+}
+
+impl RawInstance for BareInstance {
+    fn alloc(&mut self, len: u32) -> Result<u32, RawError> {
+        self.0.alloc(len)
+    }
+    fn write(&mut self, ptr: u32, bytes: &[u8]) -> Result<(), RawError> {
+        self.0.write(ptr, bytes)
+    }
+    fn call(&mut self, export: &str, args: &[u32]) -> Result<u64, RawError> {
+        self.0.call(export, args)
+    }
+    fn read(&mut self, ptr: u32, len: u32) -> Option<Vec<u8>> {
+        self.0.read(ptr, len)
+    }
+    fn set_fuel(&mut self, fuel: i64) -> Result<(), RawError> {
+        self.0.set_fuel(fuel)
+    }
+    fn fuel_left(&mut self) -> Option<i64> {
+        self.0.fuel_left()
+    }
+    fn memory_bytes(&mut self) -> usize {
+        self.0.memory_bytes()
+    }
+}
+
+#[test]
+fn a_compiler_without_hosted_instances_refuses_the_run_with_a_clear_trap() {
+    let rt = MeteredRuntime::new(Bare {
+        inner: PlainCompiler::new(),
+        hosted: false,
+    });
+    let m = load(&rt, &echo_module(ECHO, "")).unwrap();
+    let mut host = |_: &[u8]| HostReply::Reply(Vec::new());
+    let e = m.run(b"x", &mut host, &|| None).unwrap_err();
+    assert_eq!(
+        e,
+        PluginError::Trap("this compiler cannot run hosted modules".into())
+    );
+}
+
+#[test]
+fn an_instance_without_its_own_initialize_runs_a_hosted_module_all_the_same() {
+    let rt = MeteredRuntime::new(Bare {
+        inner: PlainCompiler::new(),
+        hosted: true,
+    });
+    assert_eq!(rt.name(), "bare");
+    let m = load(&rt, &echo_module(ECHO, "")).unwrap();
+    let mut host = |req: &[u8]| HostReply::Reply(req.iter().rev().copied().collect());
+    assert_eq!(m.run(b"abc", &mut host, &|| None).unwrap(), b"cba");
+}
+
+#[test]
+fn the_plain_compiler_reports_calls_that_the_host_did_not_prepare() {
+    let compiler = PlainCompiler::default();
+    assert_eq!(compiler.name(), "plain");
+    // An instance made without a link has no host to call.
+    let module = compiler.compile(&echo_module(ECHO, "")).unwrap();
+    assert_eq!(module.import_count(), 2);
+    assert!(module.exports().iter().any(|e| e == "run"));
+    let mut bare = module.instantiate().unwrap();
+    let ptr = bare.alloc(4).unwrap();
+    bare.write(ptr, b"abcd").unwrap();
+    let e = bare.call("run", &[ptr, 4]).unwrap_err();
+    assert!(
+        matches!(&e, RawError::Trap(m) if m.contains("no host")),
+        "{e:?}"
+    );
+    // A write outside the memory is an error, and so is a fuel counter that is not there.
+    let e = bare.write(u32::MAX - 2, b"abcd").unwrap_err();
+    assert!(matches!(e, RawError::Trap(_)), "{e:?}");
+    let e = bare.set_fuel(10).unwrap_err();
+    assert_eq!(e, RawError::Trap("no fuel counter".into()));
+    assert_eq!(bare.fuel_left(), None);
+    assert_eq!(bare.read(u32::MAX - 2, 8), None);
 }

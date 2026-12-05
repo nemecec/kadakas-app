@@ -825,3 +825,6 @@ mod probe_tests;
 
 #[path = "probe_run_tests.rs"]
 mod probe_run_tests;
+
+#[path = "stored_tests.rs"]
+mod stored_tests;
