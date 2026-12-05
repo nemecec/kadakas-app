@@ -1986,4 +1986,107 @@ mod tests {
         // The paper is drawn first, so the drawing stays on top of it.
         assert!(svg.find("data-compare-paper").unwrap() < svg.find("<circle").unwrap());
     }
+
+    fn georeferenced(grid: crate::viewrules::NeGrid) -> Editor {
+        let mut ed = Editor::default();
+        add(
+            &mut ed,
+            Shape::Line {
+                a: DVec2::ZERO,
+                b: DVec2::new(25_000.0, 15_000.0),
+            },
+        );
+        ed.repair_without_undo(|doc| {
+            doc.georef = Some(crate::georef::Georeference {
+                crs: "EPSG:3067".into(),
+                origin: DVec2::new(385_000.0, 6_672_000.0),
+                rotation: 0.0,
+                user_origin: DVec2::ZERO,
+            });
+            doc.drawing.view_rules.ne_grid = Some(grid);
+        });
+        ed
+    }
+
+    #[test]
+    fn the_grid_of_eastings_and_northings_is_drawn_with_its_labels() {
+        let ed = georeferenced(crate::viewrules::NeGrid::new(10.0));
+        let svg = render(ed.doc(), 600);
+        assert!(
+            svg.contains(r#"<g data-kind="ne_grid" stroke="rgb(120,140,170)""#),
+            "{svg}"
+        );
+        // 385000, 385010 and 385020 east, 6672000 and 6672010 north.
+        let grid: Vec<&str> = svg
+            .split("data-kind=\"ne_grid\"")
+            .nth(1)
+            .unwrap()
+            .split("</g>")
+            .next()
+            .unwrap()
+            .lines()
+            .collect();
+        assert_eq!(
+            grid.iter().filter(|l| l.starts_with("<line")).count(),
+            5,
+            "{grid:?}"
+        );
+        for label in ["E 385000", "E 385020", "N 6672000", "N 6672010"] {
+            assert!(
+                grid.iter()
+                    .any(|l| l.ends_with(&format!(">{label}</text>"))),
+                "{label}"
+            );
+        }
+        // A fixed height of the labels is used as it is, and the labels are optional.
+        let tall = georeferenced(crate::viewrules::NeGrid {
+            label_height: 321.0,
+            ..crate::viewrules::NeGrid::new(10.0)
+        });
+        assert!(render(tall.doc(), 600).contains(r#"font-size="321""#));
+        let plain = georeferenced(crate::viewrules::NeGrid {
+            labels: false,
+            ..crate::viewrules::NeGrid::new(10.0)
+        });
+        let svg = render(plain.doc(), 600);
+        assert!(
+            svg.contains("<line x1=") && !svg.contains("stroke=\"none\">E "),
+            "{svg}"
+        );
+        // Without a georeference, or without the grid, nothing is drawn.
+        let mut no_georef = georeferenced(crate::viewrules::NeGrid::new(10.0));
+        no_georef.repair_without_undo(|doc| doc.georef = None);
+        assert!(!render(no_georef.doc(), 600).contains("ne_grid"));
+    }
+
+    #[test]
+    fn a_footprint_with_a_curve_is_a_path_and_a_straight_one_is_a_polygon() {
+        let curved = vec![
+            Vertex::corner(DVec2::new(0.0, 0.0)),
+            Vertex {
+                p: DVec2::new(8000.0, 0.0),
+                kind: crate::curve::VertexKind::Arc { radius: 1000.0 },
+            },
+            Vertex::corner(DVec2::new(8000.0, 5000.0)),
+            Vertex::corner(DVec2::new(0.0, 5000.0)),
+        ];
+        let svg = one(Shape::Massing(Box::new(Massing::new(curved, 3000.0))));
+        assert!(svg.contains(r#"data-kind="massing"/>"#));
+        assert!(
+            svg.lines()
+                .any(|l| l.starts_with("<path d=") && l.contains(r#"data-kind="massing""#)),
+            "{svg}"
+        );
+        assert!(!svg.contains("<polygon"), "{svg}");
+    }
+
+    #[test]
+    fn an_irrigation_outlet_is_drawn_by_the_irrigation_code() {
+        let outlet: Shape = serde_json::from_value(serde_json::json!({
+            "kind": "irrigation", "type": "outlet", "at": [500, 600], "model": "pop-up"
+        }))
+        .unwrap();
+        let svg = one(outlet);
+        assert!(svg.contains("irrigation"), "{svg}");
+    }
 }

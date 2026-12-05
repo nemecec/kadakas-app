@@ -70,3 +70,9 @@ pub mod visibility;
 pub mod worksheet_table;
 
 pub use glam::{DAffine3, DMat2, DVec2, DVec3};
+
+#[cfg(test)]
+mod lazy_pictures_tests;
+
+#[cfg(test)]
+mod shape_kinds_tests;

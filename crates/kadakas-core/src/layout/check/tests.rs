@@ -584,3 +584,179 @@ fn a_narrow_joint_at_a_zone_edge_is_a_kind_of_its_own_and_the_limit_is_compared_
         r.findings
     );
 }
+
+/// A straight kerb course of 2 m with 100 mm units, as a group over `region`.
+fn kerb_group(region: Region, drop: std::ops::Range<usize>) -> Group {
+    use crate::curve::Vertex;
+    let spec = course::Spec {
+        path: vec![Vertex::corner(v(0.0, 0.0)), Vertex::corner(v(2000.0, 0.0))],
+        closed: false,
+        side: course::Side::Left,
+        offset: 0.0,
+        along: 100.0,
+        depth: 200.0,
+        gap: 5.0,
+        corner: course::Corner::Miter,
+    };
+    let laid = course::lay(&spec, 10_000).unwrap();
+    let mut pieces = laid.pieces.clone();
+    pieces.drain(drop);
+    let n = pieces.len();
+    Group {
+        name: "kerb".into(),
+        slug: "COURSE-KERB".into(),
+        role: Role::Course,
+        region,
+        owner: None,
+        body: Body::Course(Box::new(CourseBody {
+            pieces,
+            piece_kind: vec![0; n],
+            kinds: vec![("100x200".into(), 20_000.0)],
+            joints: laid.joints,
+            corners: 0,
+            length: 2000.0,
+            along: 100.0,
+            depth: 200.0,
+            gap: 5.0,
+            band: laid.band.clone(),
+        })),
+    }
+}
+
+#[test]
+fn the_coverage_of_the_groups_alone_finds_a_hole_and_says_nothing_about_a_full_course() {
+    let region = rect(-100.0, -100.0, 2100.0, 400.0);
+    let limits = Limits::new(10_000);
+    let tol = CheckOptions::default().coverage_tol;
+    let full = coverage(&[kerb_group(region.clone(), 0..0)], &limits, tol).unwrap();
+    assert!(full.is_empty(), "{full:?}");
+    assert_eq!(coverage_warning(&full), None);
+    // Six units out of the middle of the course.
+    let gaps = coverage(&[kerb_group(region, 8..14)], &limits, tol).unwrap();
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert_eq!(gaps[0].finding.kind, Kind::Coverage);
+    assert_eq!(gaps[0].finding.group, "kerb");
+    assert!(gaps[0].area > 100_000.0, "{}", gaps[0].area);
+    let text = coverage_warning(&gaps).unwrap();
+    assert!(
+        text.starts_with("the units do not cover the area as they should in 1 place (0."),
+        "{text}"
+    );
+    assert!(text.contains("hole") && text.ends_with("unit_pattern.check lists them"));
+    assert!(!text.contains("and"), "{text}");
+}
+
+#[test]
+fn the_coverage_stops_at_the_unit_limit() {
+    let region = rect(-100.0, -100.0, 2100.0, 400.0);
+    let e = coverage(
+        &[kerb_group(region, 0..0)],
+        &Limits::new(5),
+        CheckOptions::default().coverage_tol,
+    )
+    .unwrap_err();
+    assert!(matches!(e, LayoutError::TooMany(_)), "{e:?}");
+}
+
+fn gap(at: [f64; 2], area: f64) -> CoverageGap {
+    CoverageGap {
+        finding: Finding {
+            kind: Kind::Coverage,
+            group: "g".into(),
+            other_group: None,
+            at,
+            size: area,
+            message: "a hole".into(),
+        },
+        area,
+    }
+}
+
+#[test]
+fn the_coverage_warning_lists_three_places_and_counts_the_rest() {
+    assert_eq!(coverage_warning(&[]), None);
+    let five: Vec<CoverageGap> = (0..5)
+        .map(|i| gap([f64::from(i) * 100.0, 5.0], 2e6))
+        .collect();
+    let text = coverage_warning(&five).unwrap();
+    assert_eq!(
+        text,
+        "the units do not cover the area as they should in 5 places (10.000 m2 in all): \
+         a hole at [0, 5]; a hole at [100, 5]; a hole at [200, 5]; and 2 more. \
+         unit_pattern.check lists them"
+    );
+}
+
+#[test]
+fn wide_joints_are_listed_and_warned_about() {
+    let area = rect(0.0, 0.0, 2040.0, 500.0);
+    let a = group("a", rect(0.0, 0.0, 1000.0, 500.0), Bond::Stack, 0.0);
+    let mut b = group("b", rect(1040.0, 0.0, 2040.0, 500.0), Bond::Stack, 0.0);
+    if let Body::Pattern { place, .. } = &mut b.body {
+        place.origin = Some(v(1040.0, 0.0));
+    }
+    let wide = wide_joints(&[a, b], &area, &CheckOptions::default()).unwrap();
+    assert!(wide.len() >= 4, "{wide:?}");
+    assert!(wide.iter().all(|f| f.kind == Kind::JointTooWide));
+    let widest = widest_joint_mm(&wide);
+    assert!((39.0..=46.0).contains(&widest), "{widest}");
+    let text = wide_joint_warning(&wide).unwrap();
+    assert!(
+        text.starts_with(&format!(
+            "{} joints are wider than the pattern allows (the widest ",
+            wide.len()
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("; and {} more", wide.len() - 3)),
+        "{text}"
+    );
+    assert!(text.ends_with("unit_pattern.check lists them"));
+    // One joint reads in the singular and lists no rest.
+    let one = wide_joint_warning(&wide[..1]).unwrap();
+    assert!(
+        one.starts_with("1 joint is wider than the pattern allows"),
+        "{one}"
+    );
+    assert!(!one.contains("more"), "{one}");
+    assert_eq!(wide_joint_warning(&[]), None);
+    assert_eq!(widest_joint_mm(&[]), 0.0);
+}
+
+#[test]
+fn the_units_of_a_course_are_cut_to_the_area_of_its_group_so_nothing_is_outside() {
+    // The course runs 2 m and the area of the group ends at x = 1000. The units after it are not
+    // laid and the unit on the edge is cut, so the check finds nothing outside.
+    let region = rect(-100.0, -100.0, 1000.0, 400.0);
+    let area = rect(-100.0, -100.0, 2100.0, 400.0);
+    let all = check(
+        &[kerb_group(rect(-100.0, -100.0, 2100.0, 400.0), 0..0)],
+        &area,
+        &CheckOptions::default(),
+    )
+    .unwrap();
+    let cut = check(&[kerb_group(region, 0..0)], &area, &CheckOptions::default()).unwrap();
+    assert!(
+        cut.units < all.units && cut.units > 0,
+        "{} {}",
+        cut.units,
+        all.units
+    );
+    assert_eq!(cut.counts["outside_area"], 0, "{:?}", cut.findings);
+}
+
+#[test]
+fn a_check_that_was_cancelled_before_it_began_says_so() {
+    use std::sync::atomic::AtomicBool;
+    let g = group("field", rect(0.0, 0.0, 1000.0, 500.0), Bond::Stack, 0.0);
+    let flag = AtomicBool::new(true);
+    let e = check_cancellable(
+        &[g],
+        &rect(0.0, 0.0, 1000.0, 500.0),
+        &CheckOptions::default(),
+        &flag,
+    )
+    .unwrap_err();
+    assert_eq!(e, LayoutError::Invalid(CANCELLED.to_string()));
+}

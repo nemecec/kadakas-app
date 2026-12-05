@@ -883,3 +883,56 @@ fn a_cache_scope_is_a_part_of_the_cache_that_only_its_thread_sees() {
     drop(first);
     assert!(matches!(cache.cached(7), Some(Err(m)) if m == "outside"));
 }
+
+#[test]
+fn the_shared_cache_gives_the_same_plan_by_object_and_by_key() {
+    let (ed, id) = lot_with_plan();
+    let o = ed.doc().object(id).unwrap();
+    let key = content_key(ed.doc(), o, layout::TOLERANCE);
+    let first = prepared(ed.doc(), o).unwrap().unwrap();
+    assert!(builds() >= 1);
+    let again = prepared_with_key(ed.doc(), o, key).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&first, &again));
+    let by_key = cached(key).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&first, &by_key));
+    assert!(cache().cached(key).is_some());
+    // A key that nobody laid has no plan, and nothing is laid for it.
+    assert!(cached(key ^ 0xdead_beef_dead_beef).is_none());
+    // An object without a joint pattern has no plan at all.
+    let mut ed = ed;
+    let circle = ObjectId(
+        ed.execute(&Command::AddObject {
+            shape: crate::model::Shape::Circle {
+                center: v(0.0, 0.0),
+                radius: 10.0,
+            },
+            layer: None,
+            class: None,
+            attrs: Attributes::default(),
+        })
+        .unwrap()
+        .created[0],
+    );
+    let c = ed.doc().object(circle).unwrap();
+    assert!(prepared(ed.doc(), c).is_none());
+    assert!(prepared_with_key(ed.doc(), c, 7).is_none());
+    assert!(prepare_job(ed.doc(), c, 7).is_none());
+}
+
+#[test]
+fn the_unit_limit_of_a_thread_is_at_least_one_and_the_drawing_counts_its_segments() {
+    let old = pattern_units();
+    set_pattern_units(0);
+    assert_eq!(pattern_units(), 1);
+    set_pattern_units(250);
+    assert_eq!(pattern_units(), 250);
+    set_pattern_units(old);
+    assert_eq!(pattern_units(), old);
+    let (ed, id) = lot_with_plan();
+    let o = ed.doc().object(id).unwrap();
+    let p = prepared(ed.doc(), o).unwrap().unwrap();
+    let drawn = p.draw(None, &DrawOptions::canvas());
+    let by_group: usize = drawn.groups.iter().map(|g| g.joints.len()).sum();
+    assert_eq!(drawn.segment_count(), by_group);
+    assert!(drawn.segment_count() > 0);
+}

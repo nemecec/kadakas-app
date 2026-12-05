@@ -3269,4 +3269,108 @@ mod tests {
         add(&mut ed, Shape::Mesh3d(Box::new(flat)));
         assert_eq!(build(ed.doc()).mesh.positions.len(), 4);
     }
+
+    #[test]
+    fn the_scene_tells_the_triangles_and_lines_of_each_object() {
+        let mut ed = Editor::default();
+        let id = add(&mut ed, hardscape(&rect_pts(1000.0, 500.0), None, None));
+        let line = add(
+            &mut ed,
+            Shape::Line {
+                a: DVec2::ZERO,
+                b: DVec2::new(100.0, 0.0),
+            },
+        );
+        let scene = build(ed.doc());
+        let (tris, _) = scene.object_ranges(id).unwrap();
+        assert!(!tris.is_empty());
+        assert_eq!(
+            tris.end - tris.start,
+            scene.mesh.triangle_count() - tris.start
+        );
+        let (tris, segs_of_line) = scene.object_ranges(line).unwrap();
+        assert!(tris.is_empty() && !segs_of_line.is_empty());
+        assert!(scene.object_ranges(ObjectId::from_num(9999)).is_none());
+        // No surface model here, so no triangle is open, also outside the range.
+        assert!(!scene.triangle_is_open(0));
+        assert!(!scene.triangle_is_open(1_000_000));
+    }
+
+    #[test]
+    fn a_sink_takes_the_normals_that_it_is_given_and_ignores_a_list_of_the_wrong_length() {
+        let positions = [
+            DVec3::ZERO,
+            DVec3::new(1.0, 0.0, 0.0),
+            DVec3::new(0.0, 1.0, 0.0),
+        ];
+        let down = [DVec3::NEG_Z; 3];
+        let mut scene = Scene::default();
+        let mut sink = SceneSink {
+            scene: &mut scene,
+            object: ObjectId::from_num(1),
+            z0: 0.0,
+        };
+        sink.mesh_with_normals(&positions, &down, &[0, 1, 2], [1, 2, 3, 255]);
+        sink.mesh_with_normals(&positions, &down[..2], &[0, 1, 2], [4, 5, 6, 255]);
+        assert_eq!(scene.mesh.triangle_count(), 2);
+        // The first triangle keeps the given normals, the second gets them from its corners.
+        assert!(scene.mesh.normals[..3].iter().all(|n| *n == Vec3::NEG_Z));
+        assert!(scene.mesh.normals[3..].iter().all(|n| *n == Vec3::Z));
+        assert_eq!(scene.mesh.colors[0], [1, 2, 3, 255]);
+        assert_eq!(scene.mesh.colors[3], [4, 5, 6, 255]);
+    }
+
+    #[test]
+    fn the_cache_knows_the_size_of_its_scene() {
+        let mut ed = Editor::default();
+        let mut cache = MeshCache::default();
+        assert_eq!(cache.approx_bytes(), 0);
+        cache.get(ed.revision(), ed.doc());
+        let empty = cache.approx_bytes();
+        add(&mut ed, hardscape(&rect_pts(1000.0, 500.0), None, None));
+        cache.get(ed.revision(), ed.doc());
+        let one = cache.approx_bytes();
+        assert!(one > empty, "{one} {empty}");
+        let scene = cache.get(ed.revision(), ed.doc());
+        let m = &scene.mesh;
+        let expected = m.positions.len() * 12
+            + m.normals.len() * 12
+            + m.colors.len() * 4
+            + m.indices.len() * 4
+            + m.tri_object.len() * 8
+            + m.tri_part.len()
+            + scene.lines.positions.len() * 16;
+        assert_eq!(one, expected as u64);
+    }
+
+    #[test]
+    fn the_mean_spread_counts_plants_and_existing_trees() {
+        let mut ed = Editor::default();
+        assert_eq!(mean_plant_spread(ed.doc()), None);
+        let plant = |spread: f64| Shape::Plant {
+            at: DVec2::ZERO,
+            species: "Oak".into(),
+            spread,
+            height: 1000.0,
+        };
+        add(&mut ed, plant(2000.0));
+        add(&mut ed, plant(4000.0));
+        assert_eq!(mean_plant_spread(ed.doc()), Some(3000.0));
+        // A tree of the existing trees counts too.
+        add(
+            &mut ed,
+            Shape::ExistingTree {
+                at: DVec2::new(5000.0, 0.0),
+                species: "Quercus".into(),
+                dbh: 400.0,
+                spread: 9000.0,
+                height: 12000.0,
+                condition: Default::default(),
+                action: Default::default(),
+                rpz_factor: None,
+                rpz_cap: None,
+            },
+        );
+        assert_eq!(mean_plant_spread(ed.doc()), Some(5000.0));
+    }
 }

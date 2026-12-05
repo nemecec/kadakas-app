@@ -351,3 +351,171 @@ fn colours_that_do_not_read_say_so() {
         .to_string();
     assert!(e.contains("colour"), "{e}");
 }
+
+fn camera() -> MarkupViewpoint {
+    MarkupViewpoint {
+        view: ViewSpec::Camera {
+            target: [0.0, 0.0, 0.0],
+            yaw: 0.5,
+            pitch: 0.3,
+            distance: 20_000.0,
+            perspective: true,
+        },
+        ..view()
+    }
+}
+
+#[test]
+fn a_viewpoint_knows_its_mode_and_its_field_of_view() {
+    assert_eq!(view().mode(), MarkupMode::Plan);
+    assert_eq!(camera().mode(), MarkupMode::View3d);
+    assert_eq!(MarkupMode::Plan.name(), "plan");
+    assert_eq!(MarkupMode::View3d.name(), "3d");
+    assert_eq!(view().fov_degrees(), DEFAULT_FOV_DEGREES);
+    let wide = MarkupViewpoint {
+        fov: Some(90.0),
+        ..camera()
+    };
+    assert_eq!(wide.fov_degrees(), 90.0);
+    wide.validate().unwrap();
+}
+
+#[test]
+fn a_viewpoint_with_a_bad_field_of_view_or_too_many_layers_is_refused() {
+    for fov in [0.5, 171.0, f64::NAN, f64::INFINITY] {
+        let v = MarkupViewpoint {
+            fov: Some(fov),
+            ..camera()
+        };
+        assert_eq!(
+            v.validate().unwrap_err(),
+            "the field of view is 1 to 170 degrees",
+            "{fov}"
+        );
+    }
+    let many = |n: usize| -> BTreeMap<LayerId, bool> {
+        (0..n as u128)
+            .map(|i| (LayerId(crate::uid::Uid::from_u128(i + 1)), true))
+            .collect()
+    };
+    let at_limit = MarkupViewpoint {
+        layers: many(crate::issue::MAX_VISIBILITY),
+        ..view()
+    };
+    at_limit.validate().unwrap();
+    let over = MarkupViewpoint {
+        layers: many(crate::issue::MAX_VISIBILITY + 1),
+        ..view()
+    };
+    let e = over.validate().unwrap_err();
+    assert_eq!(
+        e,
+        format!(
+            "a viewpoint lists at most {0} layers and {0} classes",
+            crate::issue::MAX_VISIBILITY
+        )
+    );
+}
+
+#[test]
+fn the_texts_of_a_markup_have_their_limits_and_a_mark_number_is_used_once() {
+    let long = |n: usize| "x".repeat(n);
+    let mut m = Markup::new(view());
+    m.name = Some(long(MAX_NAME_CHARS + 1));
+    let e = format!("a name has at most {MAX_NAME_CHARS} characters");
+    assert_eq!(m.validate().unwrap_err(), e);
+    assert_eq!(m.validate_meta().unwrap_err(), e);
+    m.name = Some(long(MAX_NAME_CHARS));
+    m.validate().unwrap();
+    m.author = long(MAX_NAME_CHARS + 1);
+    let e = format!("an author has at most {MAX_NAME_CHARS} characters");
+    assert_eq!(m.validate().unwrap_err(), e);
+    assert_eq!(m.validate_meta().unwrap_err(), e);
+    m.author = "A".into();
+    m.note = long(MAX_NOTE_CHARS + 1);
+    let e = format!("a note has at most {MAX_NOTE_CHARS} characters");
+    assert_eq!(m.validate().unwrap_err(), e);
+    assert_eq!(m.validate_meta().unwrap_err(), e);
+    m.note = long(MAX_NOTE_CHARS);
+    m.validate().unwrap();
+    // Two marks with the same number, and two with no number yet.
+    m.marks.push(stroke(3));
+    m.marks.push(stroke(3));
+    m.marks[0].id = 4;
+    m.marks[1].id = 4;
+    assert_eq!(m.validate().unwrap_err(), "mark 4 is there twice");
+    m.marks[0].id = 0;
+    m.marks[1].id = 0;
+    m.validate().unwrap();
+}
+
+#[test]
+fn the_box_of_the_marks_covers_all_of_them() {
+    assert!(Mark::new(MarkKind::Pen, vec![]).bounds().is_none());
+    let mut m = Markup::new(view());
+    assert_eq!(m.bounds(), None);
+    m.marks.push(Mark::new(MarkKind::Pen, vec![]));
+    assert_eq!(m.bounds(), None, "a mark without points has no box");
+    m.marks
+        .push(Mark::new(MarkKind::Rectangle, vec![[0.2, 0.3], [0.4, 0.6]]));
+    assert_eq!(m.bounds(), Some(([0.2, 0.3], [0.4, 0.6])));
+    m.marks
+        .push(Mark::new(MarkKind::Arrow, vec![[0.1, 0.5], [0.3, 0.9]]));
+    assert_eq!(m.bounds(), Some(([0.1, 0.3], [0.4, 0.9])));
+    assert_eq!(round_rel_point([0.123_456_789, 0.5]), [0.123_46, 0.5]);
+}
+
+#[test]
+fn a_list_keeps_the_entries_it_cannot_read_and_says_how_big_it_is() {
+    let raw = json!([
+        {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "viewpoint": {"view": {"kind": "plan", "center": [0, 0], "zoom": 0.1}, "canvas": [800, 600]},
+            "marks": [{"id": 1, "kind": "pen", "points": [[0.1, 0.1], [0.2, 0.2]]}]
+        },
+        42,
+        {"id": 7}
+    ]);
+    let ms: Markups = serde_json::from_value(raw).unwrap();
+    let unreadable: Vec<&Value> = ms.unreadable().collect();
+    assert_eq!(unreadable, [&json!(42), &json!({"id": 7})]);
+    // Two points of 16 bytes and 512 for the markup.
+    assert_eq!(ms.point_count(), 2);
+    assert_eq!(ms.approx_bytes(), 2 * 16 + 512);
+    assert_eq!(Markups::default().approx_bytes(), 0);
+}
+
+#[test]
+fn the_digest_of_the_model_follows_the_objects_and_not_the_markups() {
+    use crate::command::{Command, Editor};
+    let mut ed = Editor::with_sequential_ids();
+    let empty = model_digest(ed.doc());
+    assert_eq!(empty.len(), 16);
+    assert!(empty.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(
+        model_digest(ed.doc()),
+        empty,
+        "the same document, the same digest"
+    );
+    let add = |x: f64| -> Command {
+        serde_json::from_value(json!({"op": "add_object", "shape":
+            {"kind": "line", "a": [x, 0.0], "b": [x + 1.0, 1.0]}}))
+        .unwrap()
+    };
+    ed.execute(&add(0.0)).unwrap();
+    let one = model_digest(ed.doc());
+    assert_ne!(one, empty);
+    ed.execute(&add(5.0)).unwrap();
+    let two = model_digest(ed.doc());
+    assert_ne!(two, one);
+    // The box of an object is part of the digest.
+    let id = *ed.doc().objects.keys().next().unwrap();
+    ed.execute(
+        &serde_json::from_value(json!({"op": "move_objects", "ids": [id], "delta": [10.0, 0.0]}))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_ne!(model_digest(ed.doc()), two);
+    ed.undo();
+    assert_eq!(model_digest(ed.doc()), two);
+}
