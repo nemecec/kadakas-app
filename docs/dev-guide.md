@@ -217,10 +217,11 @@ Workflows are in `.github/workflows/`. Actions are pinned to commit SHAs.
 | `ci.yml` | `wasm`, `web` | same | wasm32 check, `trunk build` |
 | `ci.yml` | `test-hooks`, `deny`, `attribution`, `notices`, `smoke-scripts` | same | test-only features, licenses, attribution rows, `THIRD_PARTY_NOTICES.txt`, the self-test of the smoke scripts |
 | `nightly.yml` | `coverage` (4 shards), `perf`, `fuzz`, `ifc-damage` | 02:15 UTC when main has a commit from the last 25 hours, on tags `v*`, by hand | line coverage, timing tests in release mode, 300 s of container fuzzing, damaged IFC files |
-| `nightly.yml` | `clippy` (3 systems), `deny` | 02:15 UTC every night, on tags `v*`, by hand | new lints of a new stable Rust, new RustSec advisories |
+| `nightly.yml` | `clippy` (3 systems), `deny` | 02:15 UTC every night, on tags `v*`, by hand | formatting and new lints of a new stable Rust, new RustSec advisories |
 | `release.yml` | `package`, `web`, `smoke`, `publish` | on tags `v*`, by hand | installers, the smoke test of every package, and a draft release |
 | `update-manifest.yml` | `plan`, `tool`, `sign` | on a published release, every Monday, by hand | signed update manifests |
 
+- GitHub stops the nightly schedule after 60 days without a commit. Turn it on again in the Actions tab.
 - Start the nightly run by hand with `gh workflow run nightly.yml`. A manual run always runs every job.
 - `release.yml` does not wait for `nightly.yml`. Check the last nightly run before you tag.
 - Rust tests run with `cargo nextest run --workspace --no-fail-fast` (settings in `.config/nextest.toml`: no retries, a test that hangs for 10 minutes is killed). Each test has its own process, so a test that needs state from another test fails. Fix such a test. Doctests run with `cargo test --workspace --doc`. Plain `cargo test` works as before.
