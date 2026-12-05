@@ -216,7 +216,8 @@ Workflows are in `.github/workflows/`. Actions are pinned to commit SHAs.
 | `ci.yml` | `test` | every push and pull request, on Linux, macOS and Windows | fmt, clippy, Rust tests with nextest, doctests, Python tests with pytest-xdist |
 | `ci.yml` | `wasm`, `web` | same | wasm32 check, `trunk build` |
 | `ci.yml` | `test-hooks`, `deny`, `attribution`, `notices`, `smoke-scripts` | same | test-only features, licenses, attribution rows, `THIRD_PARTY_NOTICES.txt`, the self-test of the smoke scripts |
-| `nightly.yml` | `coverage` (4 shards), `perf`, `fuzz` | 02:15 UTC when main has a commit from the last 25 hours, on tags `v*`, by hand | line coverage, timing tests in release mode, 300 s of container fuzzing |
+| `nightly.yml` | `coverage` (4 shards), `perf`, `fuzz`, `ifc-damage` | 02:15 UTC when main has a commit from the last 25 hours, on tags `v*`, by hand | line coverage, timing tests in release mode, 300 s of container fuzzing, damaged IFC files |
+| `nightly.yml` | `clippy` (3 systems), `deny` | 02:15 UTC every night, on tags `v*`, by hand | new lints of a new stable Rust, new RustSec advisories |
 | `release.yml` | `package`, `web`, `smoke`, `publish` | on tags `v*`, by hand | installers, the smoke test of every package, and a draft release |
 | `update-manifest.yml` | `plan`, `tool`, `sign` | on a published release, every Monday, by hand | signed update manifests |
 
