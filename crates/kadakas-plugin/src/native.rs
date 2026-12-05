@@ -5,7 +5,7 @@
 //! - **No imports.** The linker is empty, so a module cannot call the host, WASI, files or the
 //!   network. A module that wants an import does not load.
 //! - **Fuel.** Every call gets [`Limits::fuel`]. An endless loop stops with a limit error.
-//! - **Wall-clock time.** Fuel counts instructions, and wasmtime 49 also charges bulk operations
+//! - **Wall-clock time.** Fuel counts instructions, and wasmtime also charges bulk operations
 //!   such as `memory.fill` and `memory.copy` by size. Other slow calls may still cost little fuel.
 //!   So a ticker thread advances the epoch of the engine every [`TICK_MILLIS`] ms, and every call
 //!   has a deadline of [`Limits::max_millis`]. The fuel stays as the exact limit that does not
