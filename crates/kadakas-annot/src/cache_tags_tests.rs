@@ -151,10 +151,11 @@ fn tagging_skips_annotations_other_tags_and_objects_without_a_point() {
         })
         .collect();
     assert_eq!(tagged.len(), cmds.len(), "every command adds a data tag");
-    assert!(tagged.contains(&plant));
+    // Only the plant: the north arrow and the tag are annotations, and a mesh has no point.
+    assert_eq!(tagged, vec![plant]);
     assert!(!tagged.contains(&mesh), "a mesh has no point to tag");
     // The tag of style B stays: tagging with B again adds nothing for the plant.
-    let again = tag_all(ed.doc(), b, "Kind = \"plant\"", None, DVec2::ZERO).unwrap();
+    let again = tag_all(ed.doc(), b, "", None, DVec2::ZERO).unwrap();
     assert!(again.is_empty());
 }
 

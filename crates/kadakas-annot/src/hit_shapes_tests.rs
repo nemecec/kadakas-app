@@ -56,6 +56,8 @@ fn an_extrusion_is_not_picked_inside_its_holes() {
     assert!(!shape_hit(&e, false, v(1200.0, 500.0), 5.0));
 }
 
+// Sweeps and meshes use the coarse rule: a point inside the bounding box picks them
+// (hit.rs). These tests pin that rule. They do not claim that it is exact.
 #[test]
 fn a_sweep_is_picked_inside_the_box_of_its_turn() {
     // An elevation profile 100 to 200 mm from the axis, turned a full circle.
