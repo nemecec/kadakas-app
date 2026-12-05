@@ -340,6 +340,9 @@ fn a_crash_and_a_deep_recursion_of_a_hosted_module_are_told_apart() {
             .run(b"x", &mut host, &|| None)
             .unwrap_err();
         assert!(matches!(e, PluginError::Limit(_)), "{name}: {e:?}");
+        assert!(!e.to_string().contains("crashed"), "{name}: {e}");
+        // The message names the stack, as no fuel message does.
+        assert!(e.to_string().contains("stack"), "{name}: {e}");
     }
 }
 
@@ -425,16 +428,13 @@ fn a_hosted_module_that_runs_too_long_without_a_call_is_stopped_by_the_clock() {
 }
 
 /// A compiler around the plain one with instances that have only the required methods of
-/// `RawInstance`: no `_initialize` of their own. `hosted` says if its modules make hosted
-/// instances.
+/// `RawInstance`: no `_initialize` of their own. Its modules make hosted instances.
 struct Bare {
     inner: PlainCompiler,
-    hosted: bool,
 }
 
 struct BareModule {
     inner: Box<dyn RawModule>,
-    hosted: bool,
 }
 
 struct BareInstance(Box<dyn RawInstance>);
@@ -447,7 +447,6 @@ impl Compiler for Bare {
     fn compile(&self, wasm: &[u8]) -> Result<Box<dyn RawModule>, PluginError> {
         Ok(Box::new(BareModule {
             inner: self.inner.compile(wasm)?,
-            hosted: self.hosted,
         }))
     }
 }
@@ -466,24 +465,42 @@ impl RawModule for BareModule {
     }
 
     fn instantiate_hosted(&self, link: Rc<dyn HostLink>) -> Result<Box<dyn RawInstance>, RawError> {
-        if self.hosted {
-            Ok(Box::new(BareInstance(self.inner.instantiate_hosted(link)?)))
-        } else {
-            // The default of the trait.
-            struct Nothing;
-            impl RawModule for Nothing {
-                fn exports(&self) -> Vec<String> {
-                    Vec::new()
-                }
-                fn import_count(&self) -> usize {
-                    0
-                }
-                fn instantiate(&self) -> Result<Box<dyn RawInstance>, RawError> {
-                    unreachable!()
-                }
-            }
-            Nothing.instantiate_hosted(link)
-        }
+        Ok(Box::new(BareInstance(self.inner.instantiate_hosted(link)?)))
+    }
+}
+
+/// A compiler whose modules keep the default of the trait for `instantiate_hosted`.
+struct NoHosted {
+    inner: PlainCompiler,
+}
+
+struct NoHostedModule {
+    inner: Box<dyn RawModule>,
+}
+
+impl Compiler for NoHosted {
+    fn name(&self) -> &'static str {
+        "no-hosted"
+    }
+
+    fn compile(&self, wasm: &[u8]) -> Result<Box<dyn RawModule>, PluginError> {
+        Ok(Box::new(NoHostedModule {
+            inner: self.inner.compile(wasm)?,
+        }))
+    }
+}
+
+impl RawModule for NoHostedModule {
+    fn exports(&self) -> Vec<String> {
+        self.inner.exports()
+    }
+
+    fn import_count(&self) -> usize {
+        self.inner.import_count()
+    }
+
+    fn instantiate(&self) -> Result<Box<dyn RawInstance>, RawError> {
+        self.inner.instantiate()
     }
 }
 
@@ -513,9 +530,8 @@ impl RawInstance for BareInstance {
 
 #[test]
 fn a_compiler_without_hosted_instances_refuses_the_run_with_a_clear_trap() {
-    let rt = MeteredRuntime::new(Bare {
+    let rt = MeteredRuntime::new(NoHosted {
         inner: PlainCompiler::new(),
-        hosted: false,
     });
     let m = load(&rt, &echo_module(ECHO, "")).unwrap();
     let mut host = |_: &[u8]| HostReply::Reply(Vec::new());
@@ -530,7 +546,6 @@ fn a_compiler_without_hosted_instances_refuses_the_run_with_a_clear_trap() {
 fn an_instance_without_its_own_initialize_runs_a_hosted_module_all_the_same() {
     let rt = MeteredRuntime::new(Bare {
         inner: PlainCompiler::new(),
-        hosted: true,
     });
     assert_eq!(rt.name(), "bare");
     let m = load(&rt, &echo_module(ECHO, "")).unwrap();

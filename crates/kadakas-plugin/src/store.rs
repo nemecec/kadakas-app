@@ -643,49 +643,58 @@ mod tests {
         assert!(mem.list().unwrap().is_empty());
     }
 
-    /// A backend that lists one module and then fails or loses it when it is read.
-    struct Loses {
-        name: String,
-        read: Result<Option<Vec<u8>>, String>,
+    /// A memory backend whose reads give a set answer. Everything else goes to the memory.
+    struct ReadFails {
+        inner: MemoryBackend,
+        read: Mutex<Option<Result<Option<Vec<u8>>, String>>>,
     }
 
-    impl StoreBackend for Loses {
+    impl StoreBackend for ReadFails {
         fn medium(&self) -> &'static str {
             "test"
         }
         fn list(&self) -> Result<Vec<(String, u64)>, String> {
-            Ok(vec![(self.name.clone(), 3)])
+            self.inner.list()
         }
-        fn read(&self, _: &str, _: usize) -> Result<Option<Vec<u8>>, String> {
-            self.read.clone()
+        fn read(&self, name: &str, max: usize) -> Result<Option<Vec<u8>>, String> {
+            match self.read.lock().unwrap().clone() {
+                Some(answer) => answer,
+                None => self.inner.read(name, max),
+            }
         }
-        fn write(&self, _: &str, _: &[u8]) -> Result<(), String> {
-            Ok(())
+        fn write(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
+            self.inner.write(name, bytes)
         }
-        fn remove(&self, _: &str) -> Result<(), String> {
-            Ok(())
+        fn remove(&self, name: &str) -> Result<(), String> {
+            self.inner.remove(name)
         }
     }
 
     #[test]
-    fn a_module_that_cannot_be_read_is_reported_and_one_that_vanished_is_skipped() {
-        let name = ModuleStore::name_of(&hex(b"abc"));
-        let failing = Loses {
-            name: name.clone(),
-            read: Err("sector unreadable".into()),
-        };
-        let s = ModuleStore::new(Arc::new(failing), 100, 1000);
+    fn a_module_with_a_read_error_is_reported_and_one_that_vanished_is_skipped() {
+        let backend = Arc::new(ReadFails {
+            inner: MemoryBackend::new(),
+            read: Mutex::new(None),
+        });
+        let s = ModuleStore::new(backend.clone(), 100, 1000);
+        s.save(b"abc").unwrap();
+        let hash = hex(b"abc");
+        let name = ModuleStore::name_of(&hash);
+        // Without an override the module loads as it was saved.
+        assert_eq!(s.load_all().modules, vec![b"abc".to_vec()]);
+        *backend.read.lock().unwrap() = Some(Err("sector unreadable".into()));
         let loaded = s.load_all();
         assert!(loaded.modules.is_empty());
         assert_eq!(loaded.rejected.len(), 1);
         assert_eq!(loaded.rejected[0].name, name);
         assert_eq!(loaded.rejected[0].reason, "sector unreadable");
-        let gone = Loses {
-            name,
-            read: Ok(None),
-        };
-        let loaded = ModuleStore::new(Arc::new(gone), 100, 1000).load_all();
+        // The listing still names the module, but the read finds nothing: it is skipped.
+        *backend.read.lock().unwrap() = Some(Ok(None));
+        let loaded = s.load_all();
         assert!(loaded.modules.is_empty() && loaded.rejected.is_empty());
+        // The module is removed through the forwarded call.
+        s.remove(&hash).unwrap();
+        assert!(backend.inner.list().unwrap().is_empty());
     }
 
     #[test]
@@ -785,16 +794,25 @@ mod tests {
             std::fs::remove_dir_all(dir).unwrap();
         }
 
+        #[cfg(unix)]
         #[test]
-        fn a_folder_that_cannot_be_used_gives_errors_with_the_name_of_the_blob() {
+        fn a_file_in_the_place_of_the_folder_gives_errors_with_the_name_of_the_blob() {
             let dir = temp("d");
             std::fs::create_dir_all(&dir).unwrap();
             // A file in the place of the folder: the path of any blob leads through a file.
+            // Only Unix reports this as a plain error (Windows reports a missing path).
             std::fs::write(dir.join("plain.txt"), "x").unwrap();
             let blocked = FileBackend::new(dir.join("plain.txt"));
             assert!(blocked.read("a", 10).unwrap_err().contains("cannot read a"));
             assert!(blocked.remove("a").unwrap_err().contains("cannot remove a"));
-            // A folder in the place of the blob: it cannot be replaced by a file.
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+
+        #[test]
+        fn a_blocked_folder_gives_errors_with_the_name_of_the_blob() {
+            let dir = temp("f");
+            std::fs::create_dir_all(&dir).unwrap();
+            // A folder in the place of the blob: a write over it fails.
             let backend = FileBackend::new(dir.clone());
             std::fs::create_dir(dir.join("sub")).unwrap();
             let e = backend.write("sub", b"x").unwrap_err();
@@ -804,7 +822,7 @@ mod tests {
 
         #[cfg(unix)]
         #[test]
-        fn a_file_that_cannot_be_opened_is_an_error_not_a_missing_blob() {
+        fn a_file_without_read_permission_is_an_error_not_a_missing_blob() {
             use std::os::unix::fs::PermissionsExt;
             let dir = temp("e");
             std::fs::create_dir_all(&dir).unwrap();

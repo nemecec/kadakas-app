@@ -466,7 +466,7 @@ fn the_box_of_the_marks_covers_all_of_them() {
 }
 
 #[test]
-fn a_list_keeps_the_entries_it_cannot_read_and_says_how_big_it_is() {
+fn a_list_keeps_unreadable_entries_and_says_how_big_it_is() {
     let raw = json!([
         {
             "id": "00000000-0000-4000-8000-000000000001",

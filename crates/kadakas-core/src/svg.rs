@@ -2086,7 +2086,16 @@ mod tests {
             "kind": "irrigation", "type": "outlet", "at": [500, 600], "model": "pop-up"
         }))
         .unwrap();
-        let svg = one(outlet);
-        assert!(svg.contains("irrigation"), "{svg}");
+        let mut ed = Editor::default();
+        let id = add(&mut ed, outlet.clone());
+        let svg = render(ed.doc(), 400);
+        let Shape::Irrigation(shape) = &outlet else {
+            panic!("an irrigation shape");
+        };
+        let obj = ed.doc().object(crate::model::ObjectId(id)).unwrap();
+        let scale = ed.doc().layer(obj.layer).map_or(100.0, |l| l.scale);
+        let drawn = crate::irrigation::svg(id, shape, scale);
+        assert!(!drawn.is_empty());
+        assert!(svg.contains(&drawn), "{svg}\n{drawn}");
     }
 }

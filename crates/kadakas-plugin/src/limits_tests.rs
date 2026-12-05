@@ -200,8 +200,5 @@ fn every_kind_of_error_reads_as_a_sentence_and_the_default_engine_has_a_name() {
         say(PluginError::Unsupported("no engine".into())),
         "no engine"
     );
-    assert_eq!(
-        crate::native::WasmtimeRuntime::default().name(),
-        crate::native::WasmtimeRuntime::new().name()
-    );
+    assert_eq!(crate::native::WasmtimeRuntime::default().name(), "wasmtime");
 }

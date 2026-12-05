@@ -41,7 +41,12 @@ fn a_stepwise_run_shows_what_the_commands_before_it_made() {
         run.run(&line(9.0))?;
         run.run(&bad)
     });
-    assert!(e.is_err());
+    match e {
+        Err(CommandError::NoObject(id)) => {
+            assert_eq!(id.to_string(), "00000000-0000-0000-0000-00000000dead");
+        }
+        other => panic!("expected a missing object, got {other:?}"),
+    }
     assert_eq!(ed.doc(), &before);
 }
 

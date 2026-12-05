@@ -1280,7 +1280,7 @@ mod tests {
         assert_eq!(&*blob.text().unwrap(), text.as_str());
         assert_eq!(&*blob.pinned_text().unwrap(), text.as_str());
         assert_eq!(*src.1.lock().unwrap(), reads, "no read after the pin");
-        // A picture that cannot be read cannot be pinned.
+        // The pin of a picture that is gone fails.
         let other = src.put("abcd");
         let lost = LazyBlob::new(src.clone(), &other).unwrap();
         src.0.lock().unwrap().clear();

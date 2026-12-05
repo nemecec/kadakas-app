@@ -2247,7 +2247,7 @@ mod tests {
         let doc = Document::default();
         let mut plan = vp();
         assert!(plan.view_warnings(&doc).is_empty());
-        // A twist on a plan view is used, so it needs no word, but a raster picture cannot follow it.
+        // A twist on a plan view is used, so it needs no word, but a raster picture does not follow it.
         plan.twist = 30.0;
         assert!(plan.view_warnings(&doc).is_empty());
         let mut iso = vp();

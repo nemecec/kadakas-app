@@ -1667,11 +1667,12 @@ fn a_module_that_breaks_a_limit_says_which_one() {
         far.compile(0.0).unwrap_err(),
         "the repeat vectors a and b must be finite numbers"
     );
-    // A unit shape with no name is called by its number.
+    // A blank name is kept as the kind name today (an open question for the user).
     let few = Module {
         units: vec![sq(" "), sq("b")],
         ..base.clone()
     };
+    // A unit shape with no name is called by its number.
     let nameless = Module {
         units: vec![ModuleUnit {
             name: "  ".into(),
