@@ -34,7 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Wasmtime is 49.0.7. It fixes eight advisories (RUSTSEC-2026-0566 to RUSTSEC-2026-0573). Some of them let a plug-in or a script abort the program.
+- Wasmtime is 51.0.1. It fixes the advisories RUSTSEC-2026-0633 to RUSTSEC-2026-0648. A plug-in or a script could corrupt memory, abort the program or run longer than its fuel limit says, through faults in the compiler and in the memory operations of the runtime.
+- Wasmtime was 49.0.7. It fixed eight advisories (RUSTSEC-2026-0566 to RUSTSEC-2026-0573). Some of them let a plug-in or a script abort the program.
 - The update signatures use ed25519-dalek 3.0 and curve25519-dalek 5.1 (RUSTSEC-2026-0620). The release builds did not use the faulty AVX-512 code.
 - The `url` crate is 2.5.9 (RUSTSEC-2026-0592).
 
