@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Wasmtime is 51.0.1. It fixes RUSTSEC-2026-0566 to RUSTSEC-2026-0573 and RUSTSEC-2026-0633 to RUSTSEC-2026-0648. Before the update, some modules of a plug-in or a script aborted the program. Cranelift made wrong stack and jump offsets for very large functions, which put memory outside the sandbox at risk. Some loops did more work than their fuel paid for. `memory.copy` and `memory.fill` had no Spectre guards. The other advisories are for parts of Wasmtime that Kadakas does not use: components, garbage collection and async.
-- The plug-in engine turns off every WebAssembly proposal that the plug-in allowlist does not name, also extended constants, wide arithmetic, function references, garbage collection and exceptions. Before, it turned off only relaxed SIMD, multiple memories and 64-bit memories, so a module that skipped the allowlist check had more features.
+- The plug-in engine turns off every WebAssembly proposal that the plug-in allowlist does not name, for example extended constants, wide arithmetic, function references, garbage collection and exceptions. The allowlist also refuses references to host objects (externref) now. The native engine refused them already, and the browser engine accepted them. Before, it turned off only relaxed SIMD, multiple memories and 64-bit memories, so a module that skipped the allowlist check had more features.
 - The update signatures use ed25519-dalek 3.0 and curve25519-dalek 5.1 (RUSTSEC-2026-0620). The release builds did not use the faulty AVX-512 code.
 - The `url` crate is 2.5.9 (RUSTSEC-2026-0592).
 

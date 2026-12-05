@@ -164,12 +164,12 @@ impl WasmtimeRuntime {
     /// `wasmparser` of the tree is one version), so a flag that is new in a later `wasmparser` is
     /// off here until the allowlist names it.
     fn allow_only_listed_proposals(config: &mut Config) {
-        let allowed = harden::allowed_features();
-        for flag in WasmFeatures::all().iter() {
-            if !allowed.contains(flag) {
-                config.wasm_features(flag, false);
-            }
-        }
+        // One call with the exact bit difference. A flag that a later wasmparser adds is off
+        // until the allowlist names it.
+        config.wasm_features(
+            WasmFeatures::all().difference(harden::allowed_features()),
+            false,
+        );
         // Not a validation flag: the hints of a module only move code around. Off by default,
         // and off here so that no later default changes that.
         config.wasm_branch_hinting(false);
@@ -568,9 +568,10 @@ mod proposal_tests {
             ),
             (
                 "function-references",
-                "(module (type $f (func)) (func $g (type $f)) (func (result (ref $f)) (ref.func $g)))",
+                "(module (type $f (func)) (func $g (type $f)) (elem declare func $g) (func (result (ref $f)) (ref.func $g)))",
             ),
             ("multi-memory", "(module (memory 1) (memory 1))"),
+            ("gc-types (externref)", "(module (func (param externref)))"),
             ("memory64", "(module (memory i64 1))"),
             (
                 "relaxed-simd",
@@ -660,6 +661,7 @@ mod proposal_tests {
         for name in [
             "extended-const",
             "wide-arithmetic",
+            "function-references",
             "multi-memory",
             "memory64",
         ] {
@@ -670,7 +672,7 @@ mod proposal_tests {
         }
     }
 
-    /// `Plugin::load` validates first, but the runtime must not depend on it.
+    /// `Plugin::load` validates first, but the runtime does not depend on it.
     #[test]
     fn the_runtime_refuses_a_module_that_was_not_validated() {
         let wasm = wat::parse_str(blocked()[0].1).unwrap();

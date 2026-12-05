@@ -29,7 +29,8 @@
 //!   (for example one that uses `global.set 0` with no globals of its own) could become valid
 //!   after the rewrite and reset its own fuel. The list leaves out everything whose effects the
 //!   rewrite does not charge or cap: exceptions (their handlers run without charges), garbage
-//!   collected arrays (they bypass fuel and the memory cap), threads, memory64, custom page sizes,
+//!   collected arrays (they bypass fuel and the memory cap), references to host objects
+//!   (externref), threads, memory64, custom page sizes,
 //!   multiple memories, relaxed SIMD, wide arithmetic and stack switching.
 //!
 //! The global is exported as [`FUEL_EXPORT`], so the host can tell "out of fuel" from a trap of
@@ -67,7 +68,9 @@ pub const MAX_TABLES: u32 = 4;
 /// (`Plugin::load` validates with it before any engine sees the module). It is an allowlist: a
 /// feature that is not named here is off.
 pub fn allowed_features() -> WasmFeatures {
-    WasmFeatures::WASM1
+    // Not GC_TYPES (part of WASM1): it gates externref and anyref. The native engine has no `gc`
+    // crate feature and refuses them, so the list refuses them too.
+    WasmFeatures::WASM1.difference(WasmFeatures::GC_TYPES)
         | WasmFeatures::BULK_MEMORY
         | WasmFeatures::REFERENCE_TYPES
         | WasmFeatures::SIGN_EXTENSION
