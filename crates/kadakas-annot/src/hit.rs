@@ -284,7 +284,8 @@ pub fn box_select_in(
             doc.leaves(&[*id]).iter().all(|l| {
                 doc.object(*l).is_some_and(|o| {
                     let (s0, s1) = select_bounds(pk, doc, o);
-                    !(s0.is_finite() && s1.is_finite()) || s0.cmpge(lo).all() && s1.cmple(hi).all()
+                    let finite = s0.is_finite() && s1.is_finite();
+                    !finite || (s0.cmpge(lo).all() && s1.cmple(hi).all())
                 })
             })
         });
@@ -356,7 +357,8 @@ pub fn lasso_select_in(
             doc.leaves(&[*id]).iter().all(|l| {
                 doc.object(*l).is_some_and(|o| {
                     let (s0, s1) = select_bounds(pk, doc, o);
-                    !(s0.is_finite() && s1.is_finite()) || box_in_polygon(s0, s1, polygon, false)
+                    let finite = s0.is_finite() && s1.is_finite();
+                    !finite || (box_in_polygon(s0, s1, polygon, false))
                 })
             })
         });
