@@ -188,6 +188,39 @@ fn an_object_without_finite_bounds_is_never_selected_by_a_box_or_a_lasso() {
 }
 
 #[test]
+fn a_member_without_finite_bounds_does_not_keep_its_group_out_of_an_inside_selection() {
+    let mut ed = Editor::default();
+    let ok = circle(&mut ed, 0.0);
+    let bad = add(
+        &mut ed,
+        Shape::Line {
+            a: DVec2::ZERO,
+            b: v(10.0, 0.0),
+        },
+    );
+    let g = ObjectId(
+        ed.execute(&Command::Group {
+            ids: vec![ok, bad],
+            name: None,
+        })
+        .unwrap()
+        .created[0],
+    );
+    let mut doc = ed.doc().clone();
+    doc.object_mut(bad).unwrap().shape = Shape::Line {
+        a: v(f64::INFINITY, 0.0),
+        b: v(10.0, 0.0),
+    };
+    let pk = Prims::default();
+    let (lo, hi) = (v(-30.0, -30.0), v(30.0, 30.0));
+    assert_eq!(box_select_in(pk, &doc, lo, hi, false, None), vec![g]);
+    assert_eq!(
+        lasso_select_in(pk, &doc, &rect_around(0.0), false, None),
+        vec![g]
+    );
+}
+
+#[test]
 fn an_annotation_is_selected_by_the_box_around_what_it_draws() {
     let mut ed = Editor::default();
     let arrow = add(
@@ -246,8 +279,11 @@ fn a_group_counts_as_inside_only_when_the_drawing_of_its_annotation_is_inside() 
     let pk = Prims::default();
     let (alo, ahi) = pk.bounds(doc, doc.object(arrow).unwrap());
     assert!(at.cmplt(ahi).all());
-    // The box holds the circle and the point of the arrow. Its edge cuts through the drawing.
+    // The box holds the circle and the anchor of the arrow. Its edge cuts through the drawing.
     let (lo, hi) = (v(-30.0, -30.0), (at + ahi) / 2.0);
+    // The object box of the arrow is inside. Only the drawing crosses the edge.
+    let (o0, o1) = doc.object_bounds(doc.object(arrow).unwrap());
+    assert!(o0.cmpge(lo).all() && o1.cmple(hi).all());
     assert!(box_select_in(pk, doc, lo, hi, false, None).is_empty());
     assert_eq!(box_select_in(pk, doc, lo, hi, true, None), vec![g]);
     let cut = [lo, v(hi.x, lo.y), hi, v(lo.x, hi.y)];
