@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Release files have one name pattern, `Kadakas-<version>-<os>-<arch>.<ext>`, with the exact version in every name. The notes of a release start with a table that tells which file to download.
+- Kadakas has one version of the WebAssembly tools, `wasmparser` and `wasm-encoder` 0.263. Before, our own checks used 0.258 and Wasmtime used 0.263. Now one parser reads a plug-in module in both steps.
 - The macOS app bundles have a valid ad-hoc seal. A browser download no longer says "Kadakas.app is damaged". macOS 15 says "Apple could not verify Kadakas is free of malware" (macOS 14 and older: "cannot be opened because the developer cannot be verified"). The release notes tell how to open the app.
 
 ### Fixed

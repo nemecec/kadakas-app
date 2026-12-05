@@ -19,9 +19,9 @@ kadakas-plugin-abi = { path = "../kadakas-plugin-abi" }
 serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
 sha2 = "0.11.0"
 # Rewrites a module before it is compiled (limits for the browser engine). Pure.
-wasm-encoder = { version = "0.258.3", default-features = false, features = ["std", "wasmparser"] }
+wasm-encoder = { version = "0.263.0", default-features = false, features = ["std", "wasmparser"] }
 # Reads the structure of a module (function sizes, locals) before it is compiled. Pure.
-wasmparser = { version = "0.258.3", default-features = false, features = ["std", "validate", "features", "simd"] }
+wasmparser = { version = "0.263.0", default-features = false, features = ["std", "validate", "features", "simd"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 kadakas-sys = { path = "../kadakas-sys" }
