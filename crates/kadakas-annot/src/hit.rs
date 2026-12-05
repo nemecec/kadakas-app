@@ -278,12 +278,13 @@ pub fn box_select_in(
         }
     }
     if !crossing {
-        // A group counts only if all of its members are inside.
+        // A group counts only if all of its members are inside. A member without finite bounds
+        // is left out, as in the first loop.
         out.retain(|id| {
             doc.leaves(&[*id]).iter().all(|l| {
                 doc.object(*l).is_some_and(|o| {
                     let (s0, s1) = select_bounds(pk, doc, o);
-                    s0.cmpge(lo).all() && s1.cmple(hi).all()
+                    !(s0.is_finite() && s1.is_finite()) || s0.cmpge(lo).all() && s1.cmple(hi).all()
                 })
             })
         });
@@ -355,7 +356,7 @@ pub fn lasso_select_in(
             doc.leaves(&[*id]).iter().all(|l| {
                 doc.object(*l).is_some_and(|o| {
                     let (s0, s1) = select_bounds(pk, doc, o);
-                    box_in_polygon(s0, s1, polygon, false)
+                    !(s0.is_finite() && s1.is_finite()) || box_in_polygon(s0, s1, polygon, false)
                 })
             })
         });
