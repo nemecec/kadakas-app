@@ -147,7 +147,7 @@ A feature that only tests need must never be in a program that we ship. `kadakas
 
 ## Toolchain
 
-- The minimum Rust version is 1.96 (`rust-version` in the workspace `Cargo.toml`). wasmtime 49 needs it. Use the current stable toolchain; CI uses `stable`.
+- The minimum Rust version is 1.97 (`rust-version` in the workspace `Cargo.toml`). wasmtime 51 needs it. Use the current stable toolchain. CI uses `stable`.
 - Raise `rust-version` only when a dependency needs a newer compiler, and then to the lowest version that works, not to the newest.
 
 ## The JavaScript engine (wasi-sdk)
