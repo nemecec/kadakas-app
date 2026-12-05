@@ -964,3 +964,201 @@ fn summer_time_and_true_north_in_sun_set() {
     let north = g["sun"]["north_angle"].as_f64().unwrap();
     assert!((north - 1.8).abs() < 0.1, "{north}");
 }
+
+#[test]
+fn a_sun_with_a_date_or_a_time_that_does_not_parse_is_refused_and_not_set() {
+    let mut s = Session::with_sequential_ids();
+    for (p, word) in [
+        (json!({"date": 5}), "'date' must be text"),
+        (json!({"date": "2026-06"}), "2026-06-21"),
+        (json!({"date": "yyyy-06-21"}), "2026-06-21"),
+        (json!({"date": "2026-mm-21"}), "2026-06-21"),
+        (json!({"date": "2026-06-dd"}), "2026-06-21"),
+        (json!({"time": 5}), "'time' must be text"),
+        (json!({"time": "1530"}), "15:30"),
+        (json!({"time": "hh:30"}), "15:30"),
+        (json!({"time": "10:mm"}), "15:30"),
+        (json!({"time": "10:30:ss"}), "15:30"),
+        (json!({"time": "25:00"}), "15:30"),
+        (json!({"from_georef": true}), "no georeference"),
+    ] {
+        let m = fail(&mut s, "sun.set", p.clone());
+        assert!(m.contains(word), "{p}: {m}");
+    }
+    assert_eq!(ok(&mut s, "sun.get", json!({}))["sun"], Value::Null);
+    // A sun that is set tells its path for the times that are asked, and refuses other asks.
+    ok(
+        &mut s,
+        "sun.set",
+        json!({"latitude": 59.4, "longitude": 24.7, "date": "2026-06-21", "time": "12:00"}),
+    );
+    for (p, word) in [
+        (json!({"times": 5}), "'times' must be a list"),
+        (json!({"times": [5]}), "'times' must be text"),
+        (json!({"times": ["noon"]}), "15:30"),
+    ] {
+        let m = fail(&mut s, "sun.get", p.clone());
+        assert!(m.contains(word), "{p}: {m}");
+    }
+    let r = ok(&mut s, "sun.get", json!({"times": ["06:00", "12:00:30"]}));
+    assert_eq!(r["path"].as_array().unwrap().len(), 2);
+    assert_eq!(r["path"][1]["time"], "12:01", "the half minute rounds up");
+}
+
+#[test]
+fn every_presentation_method_checks_its_own_input_when_the_schema_is_skipped() {
+    let mut s = Session::with_sequential_ids();
+    let rect = slab(&mut s, 0, 0, 1000, 1000, 50, json!([200, 200, 200, 255]));
+    ok(&mut s, "material.create", json!({"name": "Teak"}));
+    let revision = s.editor.revision();
+    let cases: Vec<(&str, Value, &str)> = vec![
+        ("material.get", json!({}), "missing 'id'"),
+        ("material.create", json!({}), "missing 'name'"),
+        ("material.create", json!({"name": 5}), "'name' must be text"),
+        (
+            "material.create",
+            json!({"name": "x", "mystery": 1}),
+            "unknown material field 'mystery'",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "base_color": [1, 2]}),
+            "'base_color' must be [r, g, b] or [r, g, b, a]",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "base_color": [1, 2, 300]}),
+            "'base_color' values must be whole numbers from 0 to 255",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "opacity": "no"}),
+            "'opacity' must be a number",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "opacity": 2}),
+            "'opacity' must be from 0 to 1",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "texture": 5}),
+            "'texture' must be null, a pattern name or an object",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "texture": {"procedural": "timber", "max_side": 0}}),
+            "'max_side' must be from 1 to 2048",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "texture": {"procedural": "timber", "seed": "x"}}),
+            "'seed' must be a whole number",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "texture": {"procedural": 5}}),
+            "'procedural' must be a pattern name",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "texture": {"png_base64": 5}}),
+            "the image must be base64 text",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "texture": {"path": 5}}),
+            "'path' must be text",
+        ),
+        (
+            "material.create",
+            json!({"name": "x", "mapping": 5}),
+            "'mapping' must be an object",
+        ),
+        ("render_style.create", json!({}), "missing 'name'"),
+        (
+            "render_style.create",
+            json!({"name": "x", "mode": "glossy"}),
+            "unknown mode. Modes:",
+        ),
+        (
+            "render_style.create",
+            json!({"name": "x", "wobble": 1}),
+            "unknown render style field 'wobble'",
+        ),
+        (
+            "render_style.create",
+            json!({"name": "x", "edges": "yes"}),
+            "'edges' must be true or false",
+        ),
+        (
+            "render_style.create",
+            json!({"name": "x", "background": [1]}),
+            "'background' must be [r, g, b] or [r, g, b, a]",
+        ),
+        (
+            "render_style.create",
+            json!({"name": "x", "line_weight": "heavy"}),
+            "'line_weight' must be a number",
+        ),
+        (
+            "material.assign",
+            json!({"material": "Teak", "object": rect, "slot": 5}),
+            "'slot' must be text",
+        ),
+        (
+            "material.assign",
+            json!({"material": "Teak", "object": rect, "colour": 1}),
+            "unknown key 'colour'",
+        ),
+        (
+            "material.assign",
+            json!({"material": "Teak", "objects": 5}),
+            "'objects' must be a list of IDs",
+        ),
+        (
+            "material.assign",
+            json!({"material": "Teak", "class": 5}),
+            "'class' must be a class ID",
+        ),
+        ("sun.set", json!({"mystery": 1}), "unknown key 'mystery'"),
+        (
+            "sun.set",
+            json!({"off": "no"}),
+            "'off' must be true or false",
+        ),
+        (
+            "sun.set",
+            json!({"from_georef": "yes"}),
+            "'from_georef' must be true or false",
+        ),
+        (
+            "sun.set",
+            json!({"north_angle": "up"}),
+            "'north_angle' must be a number",
+        ),
+        (
+            "render.hidden_line",
+            json!({"mystery": 1}),
+            "unknown key 'mystery'",
+        ),
+    ];
+    for (method, params, want) in cases {
+        let shown = format!("{method} {params}");
+        let m = s.dispatch(method, params).expect_err(&shown).message;
+        assert!(m.contains(want), "{shown}: {m}");
+    }
+    assert_eq!(
+        s.editor.revision(),
+        revision,
+        "no refusal changed the drawing"
+    );
+    // A georeference with a coordinate system that nobody knows gives no place for the sun.
+    ok(
+        &mut s,
+        "execute",
+        json!({"command": {"op": "set_georeference", "georef": {"crs": "EPSG:999999", "origin": [1.0, 2.0]}}}),
+    );
+    let m = fail(&mut s, "sun.set", json!({"from_georef": true}));
+    assert!(m.contains("cannot"), "{m}");
+}

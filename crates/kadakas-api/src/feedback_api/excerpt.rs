@@ -833,17 +833,20 @@ mod tests {
     #[test]
     fn groups_bring_members_and_the_size_is_capped() {
         let (mut s, ids) = session();
-        let g = s
-            .handle("execute", json!({"command": {"op": "group_objects", "ids": [ids[0].to_string(), ids[2].to_string()]}}))
-            .map(|r| Uid::parse(r["created"][0].as_str().unwrap()).map(ObjectId));
-        if let Ok(Some(g)) = g {
-            let ex = build(s.editor.doc(), &[g]).unwrap();
-            assert_eq!(ex.objects, 3);
-            Document::from_value(serde_json::from_str(&ex.json).unwrap()).unwrap();
-            // A member alone brings its group.
-            let ex = build(s.editor.doc(), &[ids[2]]).unwrap();
-            assert!(ex.objects >= 2);
-        }
+        let r = s
+            .handle(
+                "execute",
+                json!({"command": {"op": "group", "ids": [ids[0].to_string(), ids[2].to_string()]}}),
+            )
+            .unwrap();
+        let g = ObjectId(Uid::parse(r["created"][0].as_str().unwrap()).unwrap());
+        let ex = build(s.editor.doc(), &[g]).unwrap();
+        assert_eq!(ex.objects, 3);
+        Document::from_value(serde_json::from_str(&ex.json).unwrap()).unwrap();
+        // A member alone brings its group.
+        let ex = build(s.editor.doc(), &[ids[2]]).unwrap();
+        assert_eq!(ex.objects, 2);
+        Document::from_value(serde_json::from_str(&ex.json).unwrap()).unwrap();
         // Many objects: at most the cap.
         let mut s = Session::with_sequential_ids();
         let mut all = Vec::new();
@@ -869,5 +872,56 @@ mod tests {
         let id = Uid::from_num(5).to_string();
         let v = json!({"a": [id.clone(), "nope", {"b": id}]});
         assert_eq!(uids_in(&v, 10).len(), 1);
+    }
+
+    #[test]
+    fn an_excerpt_over_the_size_cap_keeps_the_first_half_and_frees_the_members_of_a_lost_group() {
+        let mut s = Session::with_sequential_ids();
+        let long = "x".repeat(100_000);
+        let mut ids = Vec::new();
+        for i in 0..8 {
+            let r = s
+                .handle(
+                    "execute",
+                    json!({"command": {"op": "add_object", "shape": {"kind": "text", "at": [i * 100, 0], "text": long, "height": 10}}}),
+                )
+                .unwrap();
+            ids.push(r["created"][0].as_str().unwrap().to_string());
+        }
+        // The group has the newest ID, so it is in the half that goes.
+        let r = s
+            .handle(
+                "execute",
+                json!({"command": {"op": "group", "ids": [ids[2], ids[3]]}}),
+            )
+            .unwrap();
+        let group = ObjectId(Uid::parse(r["created"][0].as_str().unwrap()).unwrap());
+        let mut all: Vec<ObjectId> = ids
+            .iter()
+            .map(|i| ObjectId(Uid::parse(i).unwrap()))
+            .collect();
+        all.push(group);
+        let ex = build(s.editor.doc(), &all).unwrap();
+        assert!(ex.json.len() <= MAX_EXCERPT_BYTES, "{}", ex.json.len());
+        assert_eq!((ex.objects, ex.omitted), (4, 5), "the first half stays");
+        let doc = Document::from_value(serde_json::from_str(&ex.json).unwrap()).unwrap();
+        assert_eq!(doc.objects.len(), 4);
+        assert!(!doc.objects.contains_key(&group), "the group went");
+        assert!(doc.objects.values().all(|o| o.parent.is_none()));
+    }
+
+    #[test]
+    fn the_call_log_loses_its_free_texts_and_a_log_that_is_no_json_stays_as_it_is() {
+        let id = Uid::from_num(7).to_string();
+        let log = json!([{"method": "annotation.text", "params": {
+            "id": id, "text": "Mrs Smith", "fields": {"owner": "Smith", "ref": id}}}])
+        .to_string();
+        let out: Value = serde_json::from_str(&blank_names_in(&log)).unwrap();
+        let params = &out[0]["params"];
+        assert_eq!(params["text"], "");
+        assert_eq!(params["fields"]["owner"], "");
+        assert_eq!(params["fields"]["ref"], id, "an object ID stays");
+        assert_eq!(params["id"], id);
+        assert_eq!(blank_names_in("not json"), "not json");
     }
 }

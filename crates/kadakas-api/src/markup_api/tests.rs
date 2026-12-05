@@ -674,6 +674,37 @@ fn deleting_and_clearing_the_work_of_somebody_else_needs_the_consent() {
 }
 
 #[test]
+fn the_work_of_another_author_with_the_same_origin_needs_the_consent_too() {
+    let mut s = session();
+    s.set_identity("Ann");
+    let id = make(
+        &mut s,
+        plan_view(),
+        json!([mark("pen", json!([[0.2, 0.2]]))]),
+    );
+    assert_eq!(get(&mut s, &id)["author"], "Ann");
+    // The same agent connection under another name did not make it.
+    s.set_identity("Bob");
+    let e = fail(&mut s, "markup.clear", json!({"id": id}));
+    assert_eq!(e.reason, Some("confirm_needed"));
+    let reason = e.details.as_ref().unwrap()["markups"][0]["why"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        reason.contains("made by Ann, not by Bob"),
+        "{reason} in {:?}",
+        e.details
+    );
+    assert_eq!(get(&mut s, &id)["marks"].as_array().unwrap().len(), 1);
+    // The person agrees, and the marks go in one undo step.
+    ok(&mut s, "markup.clear", json!({"id": id, "confirm": true}));
+    assert_eq!(get(&mut s, &id)["marks"].as_array().unwrap().len(), 0);
+    ok(&mut s, "undo", json!({}));
+    assert_eq!(get(&mut s, &id)["marks"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn a_markup_changes_events_and_leaves_the_model_alone() {
     let mut s = session();
     let rect = filled_rect(&mut s);

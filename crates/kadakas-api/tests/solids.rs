@@ -577,3 +577,56 @@ fn turns_that_cross_and_typos_in_options_are_refused() {
         .contains("unknown parameter")
     );
 }
+
+#[test]
+fn a_solid_is_added_into_a_group_when_the_call_names_one() {
+    let mut s = Session::with_sequential_ids();
+    let a = add(
+        &mut s,
+        json!({"kind": "circle", "center": [0, 0], "radius": 100}),
+    );
+    let b = add(
+        &mut s,
+        json!({"kind": "circle", "center": [500, 0], "radius": 100}),
+    );
+    let group = ok(
+        &mut s,
+        "execute",
+        json!({"command": {"op": "group", "ids": [a, b]}}),
+    )["created"][0]
+        .clone();
+    let sq = rect(0.0, 0.0, 100.0, 100.0);
+    let extrude = ok(
+        &mut s,
+        "extrude.add",
+        json!({"profile": sq, "height": 50, "parent": group}),
+    )["id"]
+        .clone();
+    let sweep = ok(
+        &mut s,
+        "sweep.add",
+        json!({"profile": [[0, 0], [100, 0], [100, 200], [0, 200]], "parent": group}),
+    )["id"]
+        .clone();
+    let polygon = ok(
+        &mut s,
+        "polygon3d.add",
+        json!({"points": [[0, 0, 0], [100, 0, 50], [100, 100, 100]], "parent": group}),
+    )["id"]
+        .clone();
+    for id in [&extrude, &sweep, &polygon] {
+        let o = ok(&mut s, "objects.get", json!({"id": id}));
+        assert_eq!(o["parent"], group, "{o}");
+    }
+    let members = ok(&mut s, "group.members", json!({"id": group}));
+    let listed = members.to_string();
+    for id in [&extrude, &sweep, &polygon] {
+        assert!(listed.contains(id.as_str().unwrap()), "{members}");
+    }
+    // One undo step takes the last solid out again.
+    ok(&mut s, "undo", json!({}));
+    assert!(
+        s.handle("polygon3d.get", json!({"id": polygon})).is_err(),
+        "the polygon is gone"
+    );
+}

@@ -369,8 +369,7 @@ mod tests {
     use super::*;
 
     fn ok(s: &mut Session, method: &str, p: Value) -> Value {
-        s.handle(method, p)
-            .unwrap_or_else(|e| panic!("{method}: {}", e.message))
+        s.handle(method, p).expect(method)
     }
 
     fn tree(s: &mut Session, x: i64, condition: &str) -> kadakas_core::uid::Uid {
@@ -402,11 +401,7 @@ mod tests {
         tree(&mut s, 0, "good");
         tree(&mut s, 25_000, "good");
         let svg = ok(&mut s, "render.svg", json!({}));
-        let svg = svg["svg"]
-            .as_str()
-            .or_else(|| svg.as_str())
-            .unwrap()
-            .to_string();
+        let svg = svg["svg"].as_str().unwrap().to_string();
         assert!(svg.contains(r#"data-kind="ne_grid""#), "{svg}");
         assert!(svg.contains("E 385010"));
         let r = ok(
@@ -466,11 +461,7 @@ mod tests {
         );
         assert_eq!(d["phases"]["demolished"]["visible"], false);
         let svg = ok(&mut s, "render.svg", json!({}));
-        let svg = svg["svg"]
-            .as_str()
-            .or_else(|| svg.as_str())
-            .unwrap()
-            .to_string();
+        let svg = svg["svg"].as_str().unwrap().to_string();
         assert!(svg.contains(&format!(r#"data-id="{a}""#)));
         assert!(
             !svg.contains(&format!(r#"data-id="{b}""#)),
@@ -533,11 +524,7 @@ mod tests {
         assert_eq!(r["legend"][0]["count"], 1);
         assert_eq!(r["unmatched"], 0);
         let svg = ok(&mut s, "render.svg", json!({}));
-        let svg = svg["svg"]
-            .as_str()
-            .or_else(|| svg.as_str())
-            .unwrap()
-            .to_string();
+        let svg = svg["svg"].as_str().unwrap().to_string();
         assert!(
             svg.contains("rgb(0,160,0)") || svg.contains("#00a000") || svg.contains("0,160,0"),
             "{svg}"
@@ -639,11 +626,7 @@ mod tests {
         );
         assert_eq!(ok(&mut s, "site.cut_fill", json!({"id": site})), before);
         let svg = ok(&mut s, "render.svg", json!({}));
-        let svg = svg["svg"]
-            .as_str()
-            .or_else(|| svg.as_str())
-            .unwrap()
-            .to_string();
+        let svg = svg["svg"].as_str().unwrap().to_string();
         assert!(!svg.contains(&format!(r#"data-id="{pad}""#)));
     }
 }

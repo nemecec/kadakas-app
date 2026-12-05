@@ -475,6 +475,30 @@ fn a_step_that_the_history_forgot_goes_back_object_by_object() {
 }
 
 #[test]
+fn a_step_that_does_not_go_back_says_why_in_plain_words() {
+    use kadakas_api::Why;
+    let mut s = Session::with_sequential_ids();
+    // A step that is not in the log.
+    let e = s.revert_agent_step(99, false).unwrap_err();
+    assert_eq!(e, StepError::Unknown);
+    assert_eq!(e.to_string(), "there is no such step");
+    assert_eq!(s.undo_back_to_agent_step(99), Err(StepError::Unknown));
+    assert!(matches!(s.revert_check(99), Err(StepError::Unknown)));
+    // An undo of the agent is no change that goes back.
+    agent(&mut s, AGENT, "execute", add_line(0.0));
+    agent(&mut s, AGENT, "undo", json!({}));
+    let list = steps(&mut s);
+    assert_eq!(list[1]["kind"], "undo");
+    let undo = list[1]["id"].as_u64().unwrap();
+    let e = s.revert_agent_step(undo, false).unwrap_err();
+    assert_eq!(e, StepError::NotRevertible(Why::NotACall));
+    assert_eq!(
+        e.to_string(),
+        "the step is an undo or redo of the agent, not a change"
+    );
+}
+
+#[test]
 fn agent_edits_wait_while_redo_holds_steps_of_the_person() {
     let mut s = Session::with_sequential_ids();
     agent(&mut s, AGENT, "execute", add_line(0.0));

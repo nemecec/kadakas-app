@@ -1233,4 +1233,43 @@ mod tests {
         submit(&mut s, json!({"kind": "question", "title": "x"}));
         assert_eq!(s.feedback.hub.list().len(), 1);
     }
+
+    #[test]
+    fn a_panic_that_a_library_caught_taints_the_session_and_is_the_failure_of_a_bug_report() {
+        let mut s = s_with_plants();
+        assert!(!s.is_tainted());
+        s.note_handled_panic("ifc.import_file", "the parser stopped");
+        assert!(s.is_tainted());
+        let r = submit(&mut s, json!({"kind": "bug", "title": "Import fails"}));
+        let g = s.handle("feedback.get", json!({"id": r["id"]})).unwrap();
+        assert_eq!(g["method"], "ifc.import_file");
+        assert!(
+            g["error"]
+                .as_str()
+                .unwrap()
+                .contains("internal error: the parser stopped"),
+            "{g}"
+        );
+        assert!(
+            r["attachments"].as_array().unwrap().contains(&json!("log")),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn every_status_of_a_report_says_what_happens_next() {
+        use kadakas_feedback::Status::*;
+        let s = Session::with_sequential_ids();
+        let hub = &s.feedback.hub;
+        for (status, words) in [
+            (NeedsReview, "until a human approves"),
+            (Pending, "outbox"),
+            (Approved, "Approved by a human. It goes to the server."),
+            (Sent, "Sent."),
+            (Withdrawn, "Withdrawn."),
+        ] {
+            let note = status_note(hub, status);
+            assert!(note.contains(words), "{status:?}: {note}");
+        }
+    }
 }

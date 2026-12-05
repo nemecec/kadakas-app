@@ -2164,3 +2164,66 @@ fn issue_data_that_the_document_does_not_show_is_listed_for_the_person() {
     assert_eq!(hidden.len(), 1);
     assert!(hidden[0].contains("5000 comments"));
 }
+
+#[test]
+fn every_event_of_the_client_has_a_json_form_for_the_agent() {
+    use kadakas_core::uid::Uid;
+    let object = Uid::from_num(7);
+    for (event, want) in [
+        (ClientEvent::Connected, json!({"event": "connected"})),
+        (ClientEvent::Disconnected, json!({"event": "disconnected"})),
+        (
+            ClientEvent::GapDetected {
+                expected: 4,
+                got: 6,
+            },
+            json!({"event": "gap", "expected": 4, "got": 6}),
+        ),
+        (
+            ClientEvent::StoreFailed("disk full".into()),
+            json!({"event": "store_failed", "message": "disk full"}),
+        ),
+        (
+            ClientEvent::StoreCorrupt("bad journal".into()),
+            json!({"event": "store_corrupt", "message": "bad journal"}),
+        ),
+        (
+            ClientEvent::ServerRegressed { resent: 3 },
+            json!({"event": "regressed", "resent": 3}),
+        ),
+        (
+            ClientEvent::Renumbered { count: 2 },
+            json!({"event": "renumbered", "count": 2}),
+        ),
+        (
+            ClientEvent::Reconnect("numbers fixed".into()),
+            json!({"event": "reconnect", "message": "numbers fixed"}),
+        ),
+        (
+            ClientEvent::SurfaceConflict {
+                object,
+                reason: "another model".into(),
+                lost: json!({"kind": "surface_model"}),
+            },
+            json!({"event": "surface_conflict", "object": object, "reason": "another model",
+                   "lost": {"kind": "surface_model"}}),
+        ),
+    ] {
+        assert_eq!(event_json(&event), want);
+    }
+}
+
+#[test]
+fn a_session_says_whether_it_is_connected_and_when_its_document_was_saved() {
+    let mut s = Session::default();
+    assert!(!s.collab_connected());
+    assert_eq!(s.clean_rev(), None);
+    s.collab_mark_saved_at(7);
+    assert_eq!(
+        s.clean_rev(),
+        Some(7),
+        "a save at an older revision stays that old"
+    );
+    s.collab_mark_saved();
+    assert_eq!(s.clean_rev(), Some(s.editor.revision()));
+}

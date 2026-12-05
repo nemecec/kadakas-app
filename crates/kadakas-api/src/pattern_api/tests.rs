@@ -961,3 +961,139 @@ fn a_pattern_with_an_unknown_field_or_tiny_units_is_refused() {
     );
     assert!(m.contains("at least"), "{m}");
 }
+
+#[test]
+fn every_pattern_method_checks_its_own_input_when_the_schema_is_skipped() {
+    let mut s = Session::with_sequential_ids();
+    let shape = add(
+        &mut s,
+        json!({"kind": "polyline", "closed": true, "points": rect(100, 100)}),
+    );
+    let line = add(&mut s, json!({"kind": "line", "a": [0, 0], "b": [10, 10]}));
+    let region = json!({"outline": rect(1000, 1000)});
+    let stack = json!({"bond": "stack", "unit_length": 200, "unit_width": 100, "gap": 5});
+    let revision = s.editor.revision();
+    let cases: Vec<(&str, Value, &str)> = vec![
+        ("unit_pattern.layout", json!(5), "params must be an object"),
+        ("unit_pattern.layout", json!({}), "give 'id' or 'region'"),
+        (
+            "unit_pattern.layout",
+            json!({"region": 5, "pattern": stack}),
+            "'region' must be {outline, holes?}",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": {}, "pattern": stack}),
+            "the region needs an 'outline'",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": 5}),
+            "'pattern' must be an object",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": {"bond": "stack", "unit_length": 200, "unit_width": 100, "gap": "wide"}}),
+            "'gap' must be a number",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": {"bond": "module", "units": 5, "a": [1, 0], "b": [0, 1]}}),
+            "'units' must be [{name, outline}]",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": {"bond": "generator", "generator": 5}}),
+            "'generator' must be {label?, params?, units}",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": {"bond": "generator", "types": 5}}),
+            "a generator pattern takes types",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": stack, "align_to_edge": "first"}),
+            "'align_to_edge' must be a vertex number",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": stack, "include": 5}),
+            "'include' must be a list",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": stack, "include": ["pieces"]}),
+            "'include' has units and gaps, not 'pieces'",
+        ),
+        (
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": stack, "exclude_unfillable": "yes"}),
+            "'exclude_unfillable' must be true or false",
+        ),
+        (
+            "unit_pattern.to_objects",
+            json!({"region": region, "pattern": stack, "layer": 5}),
+            "'layer' must be an ID",
+        ),
+        (
+            "unit_pattern.to_objects",
+            json!({"region": region, "pattern": stack, "class": 5}),
+            "'class' must be an ID",
+        ),
+        ("unit_pattern.module_preset", json!({}), "give 'preset'"),
+        (
+            "unit_pattern.module_preset",
+            json!({"preset": "hexagon", "colour": 1}),
+            "unknown field 'colour'",
+        ),
+        (
+            "unit_pattern.module_from_shapes",
+            json!({"ids": [shape], "names": 5}),
+            "'names' must be a list of text",
+        ),
+        (
+            "unit_pattern.module_from_shapes",
+            json!({"ids": [line]}),
+            "object 0000",
+        ),
+        (
+            "unit_pattern.module_from_block",
+            json!({"block": "M"}),
+            "give 'path' of a DXF file",
+        ),
+        (
+            "unit_pattern.module_from_block",
+            json!({"path": "m.dxf"}),
+            "give the name of the 'block'",
+        ),
+        (
+            "unit_pattern.module_from_block",
+            json!({"path": "m.dxf", "block": "M", "extra": 1}),
+            "unknown field 'extra'",
+        ),
+        (
+            "report.unit_pattern",
+            json!({"visible_only": "yes"}),
+            "'visible_only' must be true or false",
+        ),
+    ];
+    for (method, params, want) in cases {
+        let shown = format!("{method} {params}");
+        let m = s.dispatch(method, params).expect_err(&shown).message;
+        assert!(m.contains(want), "{shown}: {m}");
+    }
+    assert_eq!(
+        s.editor.revision(),
+        revision,
+        "no refusal changed the drawing"
+    );
+    // The gap lines alone, with no page of units.
+    let r = s
+        .dispatch(
+            "unit_pattern.layout",
+            json!({"region": region, "pattern": stack, "include": ["gaps"], "limit": 0}),
+        )
+        .unwrap();
+    assert!(r["gaps_total"].as_u64().unwrap() > 0, "{r}");
+}

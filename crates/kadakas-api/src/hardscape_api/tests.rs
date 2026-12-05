@@ -812,3 +812,52 @@ fn closed_3d_polylines_are_outlines_and_holes_in_plan_with_a_warning() {
     );
     assert_eq!(r["warnings"].as_array().unwrap().len(), 0, "{r}");
 }
+
+#[test]
+fn a_landscape_style_counts_the_areas_that_use_it() {
+    let mut s = setup();
+    ok(
+        &mut s,
+        "landscape_area_style.create",
+        json!({"name": "Meadow", "mix": [{"plant": "Lavender", "percent": 100, "density": 5}]}),
+    );
+    assert_eq!(
+        ok(&mut s, "landscape_area_style.get", json!({"id": "Meadow"}))["used_by"],
+        0
+    );
+    for name in ["Bed A", "Bed B"] {
+        ok(
+            &mut s,
+            "landscape_area.add",
+            json!({"boundary": square(4_000), "name": name, "style": "Meadow"}),
+        );
+    }
+    ok(
+        &mut s,
+        "landscape_area.add",
+        json!({"boundary": square(3_000), "name": "Bare"}),
+    );
+    let got = ok(&mut s, "landscape_area_style.get", json!({"id": "Meadow"}));
+    assert_eq!(got["used_by"], 2, "{got}");
+    let list = ok(&mut s, "landscape_area_style.list", json!({}));
+    assert_eq!(list["styles"][0]["used_by"], 2, "{list}");
+    // A hardscape style counts only hardscapes.
+    ok(
+        &mut s,
+        "hardscape_style.create",
+        json!({"name": "Setts", "thickness": 60}),
+    );
+    ok(
+        &mut s,
+        "hardscape.add",
+        json!({"boundary": square(2_000), "style": "Setts"}),
+    );
+    assert_eq!(
+        ok(&mut s, "hardscape_style.get", json!({"id": "Setts"}))["used_by"],
+        1
+    );
+    assert_eq!(
+        ok(&mut s, "landscape_area_style.get", json!({"id": "Meadow"}))["used_by"],
+        2
+    );
+}

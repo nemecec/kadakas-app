@@ -2643,6 +2643,107 @@ fn fillet_refusals_have_stable_ids_and_the_largest_size_that_fits() {
 }
 
 #[test]
+fn fillet_refusals_name_the_size_the_edge_or_the_corner() {
+    let mut s = Session::with_sequential_ids();
+    let id = solid_box(&mut s);
+    let d = depth(&s);
+    // A size that is not a length, no edge at all, and a size too small for its segments.
+    let e = err(
+        &mut s,
+        "mesh.fillet",
+        json!({"id": id, "all": true, "radius": 0}),
+    );
+    assert_eq!(error_id(&e), "fillet_bad_size");
+    assert_eq!(e.details.as_ref().unwrap()["what"], "radius");
+    assert_eq!(e.details.as_ref().unwrap()["asked_mm"], 0.0);
+    let e = err(
+        &mut s,
+        "mesh.chamfer",
+        json!({"id": id, "all": true, "distance": 0.0001}),
+    );
+    assert_eq!(error_id(&e), "fillet_bad_size");
+    assert_eq!(e.details.as_ref().unwrap()["what"], "distance");
+    let e = err(
+        &mut s,
+        "mesh.fillet",
+        json!({"id": id, "edges": [], "radius": 5}),
+    );
+    assert_eq!((e.code, error_id(&e).as_str()), (3, "fillet_no_edges"));
+    let e = err(
+        &mut s,
+        "mesh.fillet",
+        json!({"id": id, "all": true, "radius": 0.02, "segments": 64}),
+    );
+    assert_eq!(error_id(&e), "fillet_too_small");
+    let facts = e.details.as_ref().unwrap();
+    assert_eq!(
+        (facts["what"].clone(), facts["segments"].clone()),
+        (json!("radius"), json!(64))
+    );
+    assert!(facts["edge"].is_u64(), "{facts}");
+    // A line across the top makes an edge between two flat faces and corners with no support.
+    ok(
+        &mut s,
+        "mesh.add_edges",
+        json!({"id": id, "edges": [[[500, 0, 400], [500, 600, 400]]]}),
+    );
+    let faces = all(&mut s, "mesh.faces", &id);
+    let normal = |f: u64| {
+        faces
+            .iter()
+            .find(|x| x["id"] == f)
+            .unwrap_or_else(|| panic!("face {f}"))["normal"]
+            .clone()
+    };
+    let flat = all(&mut s, "mesh.edges", &id)
+        .iter()
+        .find(|e| {
+            let f = e["faces"].as_array().unwrap();
+            f.len() == 2 && normal(f[0].as_u64().unwrap()) == normal(f[1].as_u64().unwrap())
+        })
+        .expect("an edge between two flat faces")["id"]
+        .as_u64()
+        .unwrap();
+    let e = err(
+        &mut s,
+        "mesh.fillet",
+        json!({"id": id, "edges": [flat], "radius": 5}),
+    );
+    assert_eq!(error_id(&e), "fillet_edge_flat");
+    assert_eq!(e.details.as_ref().unwrap()["edge"], flat);
+    let top = face_facing(&mut s, &id, [0.0, 0.0, 1.0]);
+    let e = err(
+        &mut s,
+        "mesh.fillet",
+        json!({"id": id, "faces": [top], "radius": 5}),
+    );
+    assert_eq!(error_id(&e), "fillet_corner_unsupported");
+    let facts = e.details.as_ref().unwrap();
+    assert!(facts["vertex"].is_u64(), "{facts}");
+    assert!(
+        facts["reason"].as_str().unwrap().contains("plane"),
+        "{facts}"
+    );
+    // An edge of a lone face has no solid on both sides.
+    let open = new_model(&mut s);
+    ok(
+        &mut s,
+        "mesh.add_edges",
+        json!({"id": open, "edges": rect(0.0, 0.0, 1000.0, 1000.0)}),
+    );
+    let lone = all(&mut s, "mesh.edges", &open)[0]["id"].as_u64().unwrap();
+    let e = err(
+        &mut s,
+        "mesh.fillet",
+        json!({"id": open, "edges": [lone], "radius": 5}),
+    );
+    assert_eq!(error_id(&e), "fillet_edge_not_solid");
+    assert_eq!(e.details.as_ref().unwrap()["edge"], lone);
+    // The refusals made no step: only the line across the top, the lone model and its face did.
+    assert_eq!(depth(&s), d + 3);
+}
+
+#[test]
 fn a_fillet_of_an_agent_is_marked_as_an_agent_change() {
     let mut s = Session::with_sequential_ids();
     let id = solid_box(&mut s);
@@ -2664,4 +2765,94 @@ fn a_fillet_of_an_agent_is_marked_as_an_agent_change() {
         .map(|x| x["method"].as_str().unwrap())
         .collect();
     assert_eq!(methods, ["mesh.fillet"]);
+}
+
+#[test]
+fn a_refused_group_command_names_what_the_core_found_missing_or_locked() {
+    let mut s = Session::with_sequential_ids();
+    let ghost = "00000000-0000-0000-0000-0000000000ff";
+    let id = new_model(&mut s);
+    let depth_before = depth(&s);
+    // An object, a layer or a class that is not there: not found, with the operation named.
+    for (m, p, error, key, op) in [
+        (
+            "mesh.explode",
+            json!({"ids": [ghost]}),
+            "no_such_object",
+            "object",
+            "explode",
+        ),
+        (
+            "mesh.make_group",
+            json!({"id": id, "objects": [ghost]}),
+            "no_such_object",
+            "object",
+            "make_group",
+        ),
+        (
+            "mesh.make_component",
+            json!({"id": id, "objects": [ghost], "name": "C"}),
+            "no_such_object",
+            "object",
+            "make_component",
+        ),
+        (
+            "mesh.create",
+            json!({"layer": ghost}),
+            "no_such_layer",
+            "layer",
+            "create",
+        ),
+        (
+            "mesh.create",
+            json!({"class": ghost}),
+            "no_such_class",
+            "class",
+            "create",
+        ),
+    ] {
+        let e = err(&mut s, m, p);
+        assert_eq!(e.code, 2, "{m}");
+        assert_eq!(error_id(&e), error, "{m}");
+        let d = e.details.as_ref().unwrap();
+        assert_eq!(d[key], json!(ghost), "{m}");
+        assert_eq!(d["op"], op, "{m}");
+    }
+    // A layer that is locked refuses a new model with a conflict.
+    let layer = ok(
+        &mut s,
+        "execute",
+        json!({"command": {"op": "add_layer", "name": "Locked"}}),
+    )["created"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    ok(
+        &mut s,
+        "execute",
+        json!({"command": {"op": "modify_layer", "id": layer, "locked": true}}),
+    );
+    let e = err(&mut s, "mesh.create", json!({"layer": layer}));
+    assert_eq!((e.code, error_id(&e).as_str()), (5, "layer_locked"));
+    assert_eq!(e.details.as_ref().unwrap()["op"], "create");
+    // A group of nothing, and an explode of something that is no group, are refused by the core.
+    for (m, p, op) in [
+        ("mesh.make_group", json!({"id": id}), "make_group"),
+        (
+            "mesh.make_component",
+            json!({"id": id, "name": "C"}),
+            "make_component",
+        ),
+        ("mesh.explode", json!({"ids": [id]}), "explode"),
+    ] {
+        let e = err(&mut s, m, p);
+        assert_eq!(
+            (e.code, error_id(&e).as_str()),
+            (3, "command_refused"),
+            "{m}"
+        );
+        assert_eq!(e.details.as_ref().unwrap()["op"], op, "{m}");
+    }
+    // The refused calls made no undo step: only the layer and its lock did.
+    assert_eq!(depth(&s), depth_before + 2);
 }
