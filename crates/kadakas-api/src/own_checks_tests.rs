@@ -1,16 +1,16 @@
-//! A method looks at its own input, also when the check of the parameters (the schema of
-//! `params`) is skipped, as it is for an internal caller that gives `Session::dispatch` what it
-//! built itself. Each case here gives one wrong input and tells the words of the refusal.
+//! The own checks of the methods: a second layer behind the schema of `params`. Input that is not
+//! an object and loosely typed fields reach them through `handle`. Each case runs on both paths:
+//! the method itself (`dispatch`) tells the words of the refusal, and `handle` refuses too.
 
 use serde_json::{Value, json};
 
 use crate::Session;
+use crate::errors::{CODE_NOT_FOUND, CODE_VALIDATION};
 
 const GHOST: &str = "00000000-0000-0000-0000-0000000000aa";
 
 fn ok(s: &mut Session, method: &str, params: Value) -> Value {
-    s.handle(method, params)
-        .unwrap_or_else(|e| panic!("{method}: {}", e.message))
+    s.handle(method, params).expect(method)
 }
 
 fn add(s: &mut Session, shape: Value) -> Value {
@@ -22,19 +22,47 @@ fn add(s: &mut Session, shape: Value) -> Value {
         .clone()
 }
 
-/// Runs the cases and tells that none of the refusals changed the drawing.
-fn refused(s: &mut Session, cases: Vec<(&str, Value, &str)>) {
-    let revision = s.editor.revision();
+/// The code of a parameter that the schema or the method refuses.
+const INVALID_PARAMS: i64 = -32602;
+
+/// Refuses each case with the invalid-parameters code on both paths. See `refused_codes`.
+pub(crate) fn refused(s: &mut Session, cases: Vec<(&str, Value, &str)>) {
+    refused_codes(s, INVALID_PARAMS, INVALID_PARAMS, cases);
+}
+
+/// Refuses each case with the same code on both paths. See `refused_codes`.
+pub(crate) fn refused_as(s: &mut Session, code: i64, cases: Vec<(&str, Value, &str)>) {
+    refused_codes(s, code, code, cases);
+}
+
+/// Runs each case twice. `dispatch` is the method with its own checks: it refuses with the words
+/// in `want` and the code `own`. `handle` is the public path, where the schema often refuses
+/// first: it refuses with the code `public`. A refusal leaves the drawing as it was.
+pub(crate) fn refused_codes(
+    s: &mut Session,
+    own: i64,
+    public: i64,
+    cases: Vec<(&str, Value, &str)>,
+) {
     for (method, params, want) in cases {
         let shown = format!("{method} {params}");
-        let e = s.dispatch(method, params).expect_err(&shown);
+        let revision = s.editor.revision();
+        let e = s.dispatch(method, params.clone()).expect_err(&shown);
         assert!(e.message.contains(want), "{shown}: {}", e.message);
+        assert_eq!(e.code, own, "{shown}: code of the method: {}", e.message);
+        assert_eq!(
+            s.editor.revision(),
+            revision,
+            "{shown}: the method changed the drawing"
+        );
+        let e = s.handle(method, params).expect_err(&shown);
+        assert_eq!(e.code, public, "{shown}: code of handle: {}", e.message);
+        assert_eq!(
+            s.editor.revision(),
+            revision,
+            "{shown}: handle changed the drawing"
+        );
     }
-    assert_eq!(
-        s.editor.revision(),
-        revision,
-        "a refusal changed the drawing"
-    );
 }
 
 #[test]
@@ -47,12 +75,11 @@ fn annotation_methods_refuse_input_they_do_not_build() {
         json!({"name": "T", "lines": ["{Name}"]}),
     );
     ok(&mut s, "text_style.create", json!({"name": "Big"}));
-    let text = ok(
+    ok(
         &mut s,
         "annotation.text",
         json!({"at": [0, 0], "text": "x"}),
-    )["id"]
-        .clone();
+    );
     refused(
         &mut s,
         vec![
@@ -153,24 +180,30 @@ fn annotation_methods_refuse_input_they_do_not_build() {
                 json!({"style": "Big", "ids": [ln]}),
                 "is not text",
             ),
-            (
-                "annotation.apply_text_style",
-                json!({"style": "Big", "ids": [GHOST]}),
-                "does not exist",
-            ),
         ],
     );
+    refused_as(
+        &mut s,
+        CODE_NOT_FOUND,
+        vec![(
+            "annotation.apply_text_style",
+            json!({"style": "Big", "ids": [GHOST]}),
+            "does not exist",
+        )],
+    );
     // A layer and a class by name, with the case and the spaces of a person's typing.
-    ok(
+    let layer = ok(
         &mut s,
         "execute",
         json!({"command": {"op": "add_layer", "name": "Model"}}),
-    );
-    ok(
+    )["created"][0]
+        .clone();
+    let class = ok(
         &mut s,
         "execute",
         json!({"command": {"op": "add_class", "name": "Walls"}}),
-    );
+    )["created"][0]
+        .clone();
     let named = s
         .dispatch(
             "annotation.text",
@@ -178,10 +211,8 @@ fn annotation_methods_refuse_input_they_do_not_build() {
         )
         .unwrap();
     let got = ok(&mut s, "objects.get", json!({"id": named["id"]}));
-    assert_ne!(
-        got["layer"],
-        ok(&mut s, "objects.get", json!({"id": text}))["layer"]
-    );
+    assert_eq!(got["layer"], layer, "{got}");
+    assert_eq!(got["class"], class, "{got}");
     let listed = s
         .dispatch("annotation.list", json!({"layer": "Model"}))
         .unwrap();
@@ -522,11 +553,6 @@ fn survey_methods_refuse_input_they_do_not_read() {
             ("site.check", json!({}), "give id: the ID of a site model"),
             (
                 "site.check",
-                json!({"id": rect}),
-                "is a rect, not a site model",
-            ),
-            (
-                "site.check",
                 json!({"id": site, "xy_tolerance": "x"}),
                 "xy_tolerance must be a number",
             ),
@@ -551,6 +577,15 @@ fn survey_methods_refuse_input_they_do_not_read() {
                 "the two known points must be at different places",
             ),
         ],
+    );
+    refused_as(
+        &mut s,
+        CODE_VALIDATION,
+        vec![(
+            "site.check",
+            json!({"id": rect}),
+            "is a rect, not a site model",
+        )],
     );
 }
 
@@ -968,11 +1003,6 @@ fn grading_methods_refuse_input_they_do_not_build() {
             ),
             ("wall.set", json!({"id": wall, "path": 5}), "bad path:"),
             (
-                "wall.set",
-                json!({"id": rect, "height": 5}),
-                "is not a wall",
-            ),
-            (
                 "wall.report",
                 json!({"ids": 5}),
                 "'ids' must be a list of object IDs",
@@ -997,13 +1027,6 @@ fn grading_methods_refuse_input_they_do_not_build() {
             ("grade.set", json!({}), "missing 'id'"),
             ("grade.set", json!({"id": 5}), "'id' must be an object ID"),
             (
-                "grade.set",
-                json!({"id": rect, "a": [1, 1]}),
-                "is not a grade object",
-            ),
-            ("grade.get", json!({"id": rect}), "is not a grade object"),
-            ("section.set", json!({"id": rect}), "is not a section line"),
-            (
                 "section.place",
                 json!({"id": rect, "at": [0, 0], "layer": 5}),
                 "'layer' must be a layer ID",
@@ -1011,14 +1034,36 @@ fn grading_methods_refuse_input_they_do_not_build() {
             ("section.place", json!({"id": rect}), "missing 'at': [x, y]"),
         ],
     );
-    // A grade that is no wall is told so too.
-    refused(
+    // An object of another kind is told so. The schema of `wall.set` refuses these two first.
+    refused_codes(
         &mut s,
-        vec![(
-            "wall.set",
-            json!({"id": grade, "height": 5}),
-            "is not a wall",
-        )],
+        CODE_VALIDATION,
+        INVALID_PARAMS,
+        vec![
+            (
+                "wall.set",
+                json!({"id": rect, "height": 5}),
+                "is not a wall",
+            ),
+            (
+                "wall.set",
+                json!({"id": grade, "height": 5}),
+                "is not a wall",
+            ),
+        ],
+    );
+    refused_as(
+        &mut s,
+        CODE_VALIDATION,
+        vec![
+            (
+                "grade.set",
+                json!({"id": rect, "a": [1, 1]}),
+                "is not a grade object",
+            ),
+            ("grade.get", json!({"id": rect}), "is not a grade object"),
+            ("section.set", json!({"id": rect}), "is not a section line"),
+        ],
     );
 }
 
@@ -1074,11 +1119,6 @@ fn texture_bed_methods_refuse_input_they_do_not_make() {
                 add_with("offset", json!([1])),
                 "'offset' must be [x, y]",
             ),
-            (
-                "bed.add",
-                json!({"boundary": square, "own_mapping": false, "tile_size": 500}),
-                "own_mapping false uses the mapping",
-            ),
             ("bed.add", json!({"boundary": 5}), "bad boundary:"),
             (
                 "bed.add",
@@ -1102,14 +1142,29 @@ fn texture_bed_methods_refuse_input_they_do_not_make() {
                 json!({"id": bed, "boundary": 5}),
                 "bad boundary:",
             ),
-            ("bed.set", json!({"id": rect}), "is not a texture bed"),
             ("bed.get", json!({}), "missing 'id': a texture bed"),
             (
                 "bed.list",
                 json!({"site": 5}),
                 "'site' must be a site model ID",
             ),
-            ("bed.list", json!({"site": rect}), "is not a site model"),
         ],
+    );
+    refused_as(
+        &mut s,
+        CODE_VALIDATION,
+        vec![
+            (
+                "bed.add",
+                json!({"boundary": square, "own_mapping": false, "tile_size": 500}),
+                "own_mapping false uses the mapping",
+            ),
+            ("bed.set", json!({"id": rect}), "is not a texture bed"),
+        ],
+    );
+    refused_as(
+        &mut s,
+        CODE_NOT_FOUND,
+        vec![("bed.list", json!({"site": rect}), "is not a site model")],
     );
 }

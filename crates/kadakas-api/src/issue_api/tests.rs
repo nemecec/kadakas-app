@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::PathPolicy;
 use crate::events::LOCAL;
+use crate::own_checks_tests::refused;
 
 fn agent(s: &mut Session, method: &str, p: Value) -> Result<Value, RpcError> {
     s.handle_as(LOCAL, Origin::Agent, method, p)
@@ -1897,7 +1898,6 @@ fn issue_snapshots_survive_a_save_and_a_lazy_reopen_in_the_container() {
 fn every_issue_method_checks_its_own_input_when_the_schema_is_skipped() {
     let mut s = session();
     let id = new_issue(&mut s, "Gate");
-    let revision = s.editor.revision();
     let cases: Vec<(&str, Value, &str)> = vec![
         ("issue.get", json!(5), "params must be an object"),
         ("issue.get", json!({}), "give id: the ID of an issue"),
@@ -1995,16 +1995,7 @@ fn every_issue_method_checks_its_own_input_when_the_schema_is_skipped() {
         ),
         ("issue.import_bcf", json!({}), "give path or base64"),
     ];
-    for (method, params, want) in cases {
-        let shown = format!("{method} {params}");
-        let e = s.dispatch(method, params).expect_err(&shown);
-        assert!(e.message.contains(want), "{shown}: {}", e.message);
-    }
-    assert_eq!(
-        s.editor.revision(),
-        revision,
-        "no refusal changed the drawing"
-    );
+    refused(&mut s, cases);
     // Without parameters at all, the list is the list of everything.
     let r = s.dispatch("issue.list", Value::Null).unwrap();
     assert_eq!(r["total"], 1, "{r}");

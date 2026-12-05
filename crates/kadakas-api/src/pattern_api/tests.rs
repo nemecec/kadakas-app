@@ -1,4 +1,5 @@
 use super::*;
+use crate::own_checks_tests::refused;
 use kadakas_core::uid::AsUid;
 
 fn ok(s: &mut Session, method: &str, params: Value) -> Value {
@@ -972,7 +973,8 @@ fn every_pattern_method_checks_its_own_input_when_the_schema_is_skipped() {
     let line = add(&mut s, json!({"kind": "line", "a": [0, 0], "b": [10, 10]}));
     let region = json!({"outline": rect(1000, 1000)});
     let stack = json!({"bond": "stack", "unit_length": 200, "unit_width": 100, "gap": 5});
-    let revision = s.editor.revision();
+    let tmp = tempfile::tempdir().unwrap();
+    let dxf_path = tmp.path().join("m.dxf").display().to_string();
     let cases: Vec<(&str, Value, &str)> = vec![
         ("unit_pattern.layout", json!(5), "params must be an object"),
         ("unit_pattern.layout", json!({}), "give 'id' or 'region'"),
@@ -1064,12 +1066,12 @@ fn every_pattern_method_checks_its_own_input_when_the_schema_is_skipped() {
         ),
         (
             "unit_pattern.module_from_block",
-            json!({"path": "m.dxf"}),
+            json!({"path": dxf_path}),
             "give the name of the 'block'",
         ),
         (
             "unit_pattern.module_from_block",
-            json!({"path": "m.dxf", "block": "M", "extra": 1}),
+            json!({"path": dxf_path, "block": "M", "extra": 1}),
             "unknown field 'extra'",
         ),
         (
@@ -1078,16 +1080,7 @@ fn every_pattern_method_checks_its_own_input_when_the_schema_is_skipped() {
             "'visible_only' must be true or false",
         ),
     ];
-    for (method, params, want) in cases {
-        let shown = format!("{method} {params}");
-        let m = s.dispatch(method, params).expect_err(&shown).message;
-        assert!(m.contains(want), "{shown}: {m}");
-    }
-    assert_eq!(
-        s.editor.revision(),
-        revision,
-        "no refusal changed the drawing"
-    );
+    refused(&mut s, cases);
     // The gap lines alone, with no page of units.
     let r = s
         .dispatch(

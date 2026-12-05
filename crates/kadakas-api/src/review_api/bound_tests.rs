@@ -94,7 +94,7 @@ impl HistoryLoader for Waiting {
     fn load(&self) -> Result<HistoryData, String> {
         self.data
             .clone()
-            .ok_or_else(|| "the entries cannot be read".to_string())
+            .ok_or_else(|| "the entries are not readable".to_string())
     }
 
     fn anchor(&self) -> Result<Document, String> {
@@ -149,12 +149,26 @@ fn a_repair_of_a_history_that_waits_in_the_file_reads_it_first() {
 fn a_repair_of_a_history_with_unreadable_entries_keeps_nothing_and_is_no_undo_step() {
     let (mut s, _) = waiting_session(false);
     let depth = s.editor.undo_depth();
+    // The first look at the versions fails and says why. The repair repeats that note.
+    let first = s.handle("version.list", json!({"current": false})).unwrap();
+    assert!(
+        first["notes"]
+            .to_string()
+            .contains("the entries are not readable"),
+        "{first}"
+    );
     let r = s
         .handle("version.repair", json!({"confirm": true}))
         .unwrap();
     assert_eq!(r["kept"], 0, "{r}");
     assert_eq!(r["undoable"], false);
-    assert!(r["notes"].is_array(), "{r}");
+    let notes = r["notes"].as_array().expect("a list of notes");
+    assert!(
+        notes.iter().any(|n| n
+            .as_str()
+            .is_some_and(|n| n.contains("the entries are not readable"))),
+        "{r}"
+    );
     assert_eq!(s.editor.undo_depth(), depth, "nothing to bring back");
     let list = s.handle("version.list", json!({"current": false})).unwrap();
     assert_eq!(list["count"], 0, "{list}");
