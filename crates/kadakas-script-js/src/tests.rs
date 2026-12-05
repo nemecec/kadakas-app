@@ -74,6 +74,39 @@ mod unit {
     use super::*;
     use crate::typed;
 
+    /// The plug-in engine turns off every proposal that the plug-in allowlist leaves out, and the
+    /// script module runs on that same engine. So the module must need nothing else.
+    #[test]
+    fn the_script_module_stays_inside_the_plugin_allowlist() {
+        kadakas_plugin::harden::validate(MODULE).unwrap();
+    }
+
+    #[test]
+    fn the_script_module_loads_and_runs_on_the_engine_of_the_plugins() {
+        let runtime = kadakas_plugin::native::WasmtimeRuntime::new();
+        let engine = ScriptEngine::with_runtime(&runtime, ScriptLimits::native()).unwrap();
+        struct H;
+        impl ScriptHost for H {
+            fn call(&mut self, m: &str, p: Value, _: bool) -> Result<Value, HostError> {
+                Ok(json!({"method": m, "params": p}))
+            }
+        }
+        let out = engine
+            .run(
+                &Request {
+                    code: "const o = kadakas.call('echo', {n: 2}); \
+                           return [1 + 1, [3, 1, 2].sort(), 'é'.length, 0.5 + 0.25, o.params.n];",
+                    args: &json!(null),
+                    buffers: &[],
+                    seed: 3,
+                },
+                &mut H,
+            )
+            .unwrap();
+        assert_eq!(out.value, json!([2, [1, 2, 3], 1, 0.75, 2]));
+        assert_eq!(out.calls, 1);
+    }
+
     #[test]
     fn the_limits_of_the_browser_are_smaller_and_the_default_follows_the_target() {
         let (n, b) = (ScriptLimits::native(), ScriptLimits::browser());

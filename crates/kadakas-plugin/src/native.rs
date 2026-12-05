@@ -15,8 +15,11 @@
 //! - **Memory.** A call may use [`Limits::memory_bytes`] of linear memory. Growing past it stops
 //!   the call with a limit error. A module that declares more at the start does not load.
 //! - **One instance per call.** Nothing stays in memory between calls.
-//! - Only the core WebAssembly features that plug-ins need: no threads, no 64-bit memories, no
-//!   multiple memories, no component model.
+//! - Only the core WebAssembly features that plug-ins need: the engine turns off every proposal
+//!   that `harden::allowed_features` does not name (no threads, no 64-bit memories, no multiple
+//!   memories, no extended constants, no garbage collection, no exceptions, no wide arithmetic,
+//!   no component model). `Plugin::load` validates with the same list before the engine sees
+//!   the module, and the engine refuses the rest on its own.
 //!
 //! **One engine per process, and a cache of compiled modules.** Compiling a module with cranelift
 //! takes far longer than a call. Every runtime of the process shares one engine (the configuration
@@ -34,8 +37,9 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, Trap};
+use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, Trap, WasmFeatures};
 
+use crate::harden;
 use crate::runtime::{Limits, LoadedModule, PluginError, PluginRuntime, REQUIRED_EXPORTS};
 use kadakas_plugin_abi::guest::unpack;
 
@@ -148,11 +152,27 @@ impl WasmtimeRuntime {
         config.consume_fuel(true);
         config.epoch_interruption(true);
         config.cranelift_nan_canonicalization(true);
-        config.wasm_relaxed_simd(false);
-        config.wasm_multi_memory(false);
-        config.wasm_memory64(false);
+        Self::allow_only_listed_proposals(&mut config);
         config.max_wasm_stack(512 << 10);
         Engine::new(&config).expect("the wasmtime configuration is valid")
+    }
+
+    /// Turns off every WebAssembly proposal that [`harden::allowed_features`] does not name. The
+    /// engine then accepts what the allowlist accepts, also for a module that did not go through
+    /// [`harden::validate`] (the built-in script module is one) and also for a proposal that a
+    /// later wasmtime turns on by default. Both sides use one `WasmFeatures` type (the
+    /// `wasmparser` of the tree is one version), so a flag that is new in a later `wasmparser` is
+    /// off here until the allowlist names it.
+    fn allow_only_listed_proposals(config: &mut Config) {
+        let allowed = harden::allowed_features();
+        for flag in WasmFeatures::all().iter() {
+            if !allowed.contains(flag) {
+                config.wasm_features(flag, false);
+            }
+        }
+        // Not a validation flag: the hints of a module only move code around. Off by default,
+        // and off here so that no later default changes that.
+        config.wasm_branch_hinting(false);
     }
 
     /// A thread that advances the epoch until the returned ticker is dropped. It looks at the stop
@@ -526,5 +546,138 @@ mod cache_tests {
         let stopped = rx.recv_timeout(Duration::from_secs(10));
         assert_eq!(stopped, Ok(true), "the epoch must end the endless loop");
         drop(second);
+    }
+}
+
+/// The engine refuses every proposal that the allowlist leaves out, without `harden::validate`.
+#[cfg(test)]
+mod proposal_tests {
+    use super::*;
+
+    /// A module for each proposal that `harden::allowed_features` does not name.
+    fn blocked() -> Vec<(&'static str, &'static str)> {
+        vec![
+            (
+                "extended-const",
+                "(module (global i32 (i32.add (i32.const 1) (i32.const 2))))",
+            ),
+            (
+                "wide-arithmetic",
+                "(module (func (param i64 i64 i64 i64) (result i64 i64)
+                   (i64.add128 (local.get 0) (local.get 1) (local.get 2) (local.get 3))))",
+            ),
+            (
+                "function-references",
+                "(module (type $f (func)) (func $g (type $f)) (func (result (ref $f)) (ref.func $g)))",
+            ),
+            ("multi-memory", "(module (memory 1) (memory 1))"),
+            ("memory64", "(module (memory i64 1))"),
+            (
+                "relaxed-simd",
+                "(module (func (param v128 v128) (result v128)
+                   (i8x16.relaxed_swizzle (local.get 0) (local.get 1))))",
+            ),
+            ("gc", "(module (type (struct (field i32))))"),
+            ("exceptions", "(module (tag))"),
+            ("threads", "(module (memory 1 1 shared))"),
+            ("custom-page-sizes", "(module (memory 1 (pagesize 1)))"),
+        ]
+    }
+
+    /// A module for each proposal that the allowlist names.
+    fn allowed() -> Vec<(&'static str, &'static str)> {
+        vec![
+            (
+                "simd",
+                "(module (func (param v128) (result v128) (i32x4.add (local.get 0) (local.get 0))))",
+            ),
+            (
+                "tail-call",
+                "(module (func $a (result i32) (return_call $b)) (func $b (result i32) (i32.const 1)))",
+            ),
+            (
+                "bulk-memory",
+                "(module (memory 1) (func (memory.fill (i32.const 0) (i32.const 1) (i32.const 8))))",
+            ),
+            (
+                "reference-types",
+                "(module (table 2 funcref) (func (result funcref) (table.get (i32.const 0))))",
+            ),
+            (
+                "multi-value",
+                "(module (func (result i32 i32) (i32.const 1) (i32.const 2)))",
+            ),
+            (
+                "sign-extension",
+                "(module (func (param i32) (result i32) (i32.extend8_s (local.get 0))))",
+            ),
+            (
+                "saturating-float-to-int",
+                "(module (func (param f32) (result i32) (i32.trunc_sat_f32_s (local.get 0))))",
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_engine_refuses_what_the_allowlist_leaves_out() {
+        let engine = WasmtimeRuntime::engine();
+        for (name, text) in blocked() {
+            let wasm = wat::parse_str(text).unwrap();
+            assert!(
+                Module::new(&engine, &wasm).is_err(),
+                "the engine accepted a module that uses {name}"
+            );
+            assert!(
+                harden::validate(&wasm).is_err(),
+                "the allowlist accepted a module that uses {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_engine_accepts_what_the_allowlist_names() {
+        let engine = WasmtimeRuntime::engine();
+        for (name, text) in allowed() {
+            let wasm = wat::parse_str(text).unwrap();
+            harden::validate(&wasm).unwrap_or_else(|e| panic!("the allowlist refused {name}: {e}"));
+            Module::new(&engine, &wasm)
+                .unwrap_or_else(|e| panic!("the engine refused a module that uses {name}: {e:#}"));
+        }
+    }
+
+    /// The test is not empty: an engine with the defaults of wasmtime takes the modules of the
+    /// proposals that wasmtime has on by default.
+    #[test]
+    fn a_default_engine_takes_the_proposals_that_this_engine_refuses() {
+        let default = Engine::new(&Config::new()).unwrap();
+        let mut taken = Vec::new();
+        for (name, text) in blocked() {
+            let wasm = wat::parse_str(text).unwrap();
+            if Module::new(&default, &wasm).is_ok() {
+                taken.push(name);
+            }
+        }
+        for name in [
+            "extended-const",
+            "wide-arithmetic",
+            "multi-memory",
+            "memory64",
+        ] {
+            assert!(
+                taken.contains(&name),
+                "a default engine refused {name}: {taken:?}"
+            );
+        }
+    }
+
+    /// `Plugin::load` validates first, but the runtime must not depend on it.
+    #[test]
+    fn the_runtime_refuses_a_module_that_was_not_validated() {
+        let wasm = wat::parse_str(blocked()[0].1).unwrap();
+        let rt = WasmtimeRuntime::new();
+        assert!(matches!(
+            rt.load(&wasm, &Limits::default()),
+            Err(PluginError::Invalid(_))
+        ));
     }
 }
