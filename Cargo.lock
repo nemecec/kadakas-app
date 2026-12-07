@@ -2579,8 +2579,7 @@ name = "kadakas-crs"
 version = "0.1.0-dev"
 dependencies = [
  "kadakas-core",
- "proj4rs 0.2.1",
- "proj4rs 0.3.1",
+ "proj4rs",
  "proptest",
 ]
 
@@ -4054,20 +4053,6 @@ name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
-
-[[package]]
-name = "proj4rs"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0841627768f16ea6d37fe491695bde62d7b10a8e1a2ae2cf0c878580c16e2b3"
-dependencies = [
- "console_log",
- "crs-definitions",
- "js-sys",
- "thiserror 2.0.21",
- "wasm-bindgen",
- "web-sys",
-]
 
 [[package]]
 name = "proj4rs"
